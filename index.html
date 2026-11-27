@@ -101,6 +101,10 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 .sheet h2{margin:0 0 14px;font-size:22px;font-weight:600}
 .f{display:grid;gap:12px}.f label{display:grid;gap:4px;font-size:14px;color:var(--se)}
 .err{color:#a32d2d;font-size:13px}
+.sugg{background:var(--card);border:1px solid var(--bd);border-radius:10px;margin-top:-6px;overflow:hidden}
+.sugg button{display:block;width:100%;min-height:44px;padding:10px 12px;border:0;border-top:1px solid var(--line);background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.sugg button:first-child{border-top:0}
+.sugg b{font-weight:600}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.acts .btn{flex:1 1 auto}
 @media(prefers-reduced-motion:reduce){.ring circle{transition:none}}
 </style>
@@ -256,9 +260,30 @@ function itemForm(item) {
     ${state.lists.length > 1 ? `<label>Liste<select id="fList">${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>` : ''}
     <label>Betrag (€)<input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="decimal" placeholder="0,00" value="${d.amount === '' ? '' : esc(String(d.amount).replace('.', ','))}"><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
     <label>Wofür (optional)<input id="fNote" name="note-${Date.now()}" value="${esc(d.note)}" placeholder="Konzertkarten" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+    <div id="fSugg" class="sugg" hidden></div>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
   </form>`);
   $('fAmount').oninput = () => { $('fErr').hidden = true; };
+  // Suggestions for "Wofür" from earlier entries: most used first, then most recent.
+  const notes = new Map();
+  state.items.forEach((i, n) => { const t = (i.note || '').trim(); if (!t) return; const k = t.toLowerCase(); const e = notes.get(k) || {text: t, count: 0, last: 0}; e.count++; e.last = n; notes.set(k, e); });
+  const ranked = [...notes.values()].sort((a, b) => b.count - a.count || b.last - a.last);
+  const showSugg = () => {
+    const v = $('fNote').value.trim().toLowerCase();
+    const hits = !v ? [] : ranked.filter(e => e.text.toLowerCase() !== v && e.text.toLowerCase().includes(v))
+      .sort((a, b) => (b.text.toLowerCase().startsWith(v) - a.text.toLowerCase().startsWith(v))).slice(0, 5);
+    $('fSugg').innerHTML = hits.map(e => {
+      const i = e.text.toLowerCase().indexOf(v);
+      return `<button type="button" data-sugg="${esc(e.text)}">${esc(e.text.slice(0, i))}<b>${esc(e.text.slice(i, i + v.length))}</b>${esc(e.text.slice(i + v.length))}</button>`;
+    }).join('');
+    $('fSugg').hidden = !hits.length;
+  };
+  $('fNote').oninput = showSugg;
+  $('fNote').onfocus = showSugg;
+  $('fNote').onblur = () => setTimeout(() => { $('fSugg').hidden = true; }, 150);
+  // pointerdown + preventDefault keeps the keyboard open while picking a suggestion.
+  $('fSugg').onpointerdown = e => { const b = e.target.closest('[data-sugg]'); if (!b) return; e.preventDefault(); $('fNote').value = b.dataset.sugg; $('fSugg').hidden = true; };
+  $('fSugg').onclick = e => { const b = e.target.closest('[data-sugg]'); if (b) { $('fNote').value = b.dataset.sugg; $('fSugg').hidden = true; } };
   $('ef').onsubmit = e => {
     e.preventDefault();
     const amount = parseAmount($('fAmount').value);
