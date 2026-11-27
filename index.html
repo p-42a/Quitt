@@ -105,6 +105,10 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 .sheet h2{margin:0 0 14px;font-size:22px;font-weight:600}
 .f{display:grid;gap:12px}.f label{display:grid;gap:4px;font-size:14px;color:var(--se)}
 .err{color:#a32d2d;font-size:13px}
+.amtWrap{position:relative;display:block}
+.amtWrap input{text-align:right;padding-right:34px;font-size:22px;font-variant-numeric:tabular-nums}
+.amtWrap input.zero{color:var(--mute)}
+.amtWrap i{position:absolute;right:13px;top:50%;transform:translateY(-50%);font-style:normal;font-size:22px;color:var(--mute);pointer-events:none}
 /* Suggestions float above the "Wofür" field (stays visible above the iPhone keyboard) and overlap the fields above. */
 .noteWrap{position:relative}
 .sugg{position:absolute;left:0;right:0;bottom:calc(100% - 22px);z-index:5;background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;box-shadow:0 6px 20px rgb(20 23 28/.18)}

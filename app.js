@@ -20,15 +20,9 @@ const eur = n => new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}
 // Local calendar date (not UTC), so entries after midnight get the right day.
 const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const MAX_AMOUNT = 1000000;
-// Accepts German and English notation: 12,5 · 12.50 · 1.234,56 · 1,234.56 · "12 €".
-function parseAmount(raw) {
-  let t = String(raw).replace(/[^\d.,]/g, '');
-  const lastSep = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
-  if (lastSep >= 0 && t.length - lastSep - 1 <= 2) t = t.slice(0, lastSep).replace(/[.,]/g, '') + '.' + t.slice(lastSep + 1);
-  else t = t.replace(/[.,]/g, '');
-  const n = parseFloat(t);
-  return Number.isFinite(n) ? r2(n) : NaN;
-}
+// Cent-first entry: the digits in the field are the amount in cents (1250 -> 12,50).
+const centsOf = raw => { const d = String(raw).replace(/\D/g, '').replace(/^0+/, ''); return d ? Number(d.slice(0, 12)) : 0; };
+const fmtCents = c => (c / 100).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const uid = () => 'i' + Math.random().toString(36).slice(2,10);
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '';
 const r2 = n => Math.round(n*100)/100;
@@ -217,23 +211,42 @@ function itemForm(item) {
   openSheet(`<h2>${isNew ? 'Neuer Posten' : 'Posten bearbeiten'}</h2>
   <form class="f" id="ef" autocomplete="off">
     ${state.lists.length > 1 ? `<label>Liste<select id="fList">${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>` : ''}
-    <label>Betrag (€)<input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="decimal" placeholder="0,00" value="${d.amount === '' ? '' : esc(String(d.amount).replace('.', ','))}"><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
+    <label>Betrag (€)<span class="amtWrap"><input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="numeric" value="${fmtCents(d.amount === '' ? 0 : Math.round(d.amount * 100))}"><i aria-hidden="true">€</i></span><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
     <div class="noteWrap"><label>Wofür (optional)<input id="fNote" maxlength="120" name="note-${Date.now()}" value="${esc(d.note)}" placeholder="Konzertkarten" autocomplete="off" autocorrect="off" spellcheck="false"></label><div id="fSugg" class="sugg" hidden></div></div>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
   </form>`);
-  $('fAmount').oninput = () => { $('fErr').hidden = true; };
+  // Every edit re-reads the digits, so typing appends a cent digit and backspace drops the last one.
+  const amt = $('fAmount');
+  let lastCents = centsOf(amt.value);
+  const paint = () => { amt.value = fmtCents(lastCents); amt.classList.toggle('zero', !lastCents); };
+  const toEnd = () => requestAnimationFrame(() => { const n = amt.value.length; amt.setSelectionRange(n, n); });
+  amt.oninput = () => {
+    $('fErr').hidden = true;
+    const c = centsOf(amt.value);
+    if (c <= MAX_AMOUNT * 100) lastCents = c;
+    paint(); toEnd();
+  };
+  // Where supported, handle keys directly so the caret position never matters.
+  amt.addEventListener('beforeinput', e => {
+    if (e.inputType.startsWith('delete')) { e.preventDefault(); lastCents = Math.floor(lastCents / 10); }
+    else if (e.inputType.startsWith('insert') && e.data != null) {
+      e.preventDefault();
+      for (const ch of e.data.replace(/\D/g, '')) { const c = lastCents * 10 + Number(ch); if (c <= MAX_AMOUNT * 100) lastCents = c; }
+    } else return;
+    $('fErr').hidden = true; paint(); toEnd();
+  });
+  amt.onfocus = toEnd; amt.onclick = toEnd;
+  paint(); toEnd();
   // Suggestions for "Wofür" from earlier entries: most used first, then most recent.
   const notes = new Map();
   state.items.forEach((i, n) => { const t = (i.note || '').trim(); if (!t) return; const k = t.toLowerCase(); const e = notes.get(k) || {text: t, count: 0, last: 0}; e.count++; e.last = n; notes.set(k, e); });
   const ranked = [...notes.values()].sort((a, b) => b.count - a.count || b.last - a.last);
   const showSugg = () => {
     const v = $('fNote').value.trim().toLowerCase();
-    const hits = !v ? [] : ranked.filter(e => e.text.toLowerCase() !== v && e.text.toLowerCase().includes(v))
-      .sort((a, b) => (b.text.toLowerCase().startsWith(v) - a.text.toLowerCase().startsWith(v))).slice(0, 3);
-    $('fSugg').innerHTML = hits.slice().reverse().map(e => {
-      const i = e.text.toLowerCase().indexOf(v);
-      return `<button type="button" data-sugg="${esc(e.text)}">${esc(e.text.slice(0, i))}<b>${esc(e.text.slice(i, i + v.length))}</b>${esc(e.text.slice(i + v.length))}</button>`;
-    }).join('');
+    // Only entries that start with the typed text.
+    const hits = !v ? [] : ranked.filter(e => e.text.toLowerCase() !== v && e.text.toLowerCase().startsWith(v)).slice(0, 3);
+    $('fSugg').innerHTML = hits.slice().reverse().map(e =>
+      `<button type="button" data-sugg="${esc(e.text)}"><b>${esc(e.text.slice(0, v.length))}</b>${esc(e.text.slice(v.length))}</button>`).join('');
     $('fSugg').hidden = !hits.length;
   };
   $('fNote').oninput = showSugg;
@@ -244,7 +257,7 @@ function itemForm(item) {
   $('fSugg').onclick = e => { const b = e.target.closest('[data-sugg]'); if (b) { $('fNote').value = b.dataset.sugg; $('fSugg').hidden = true; } };
   $('ef').onsubmit = e => {
     e.preventDefault();
-    const amount = parseAmount($('fAmount').value);
+    const amount = centsOf($('fAmount').value) / 100;
     if (!(amount > 0) || amount > MAX_AMOUNT) { $('fErr').hidden = false; $('fAmount').focus(); return; }
     const vals = {note: $('fNote').value.trim(), amount, list: $('fList') ? $('fList').value : d.list};
     if (isNew) { newItemId = uid(); state.items.push({id: newItemId, done: false, date: today(), ...vals}); state.lastList = vals.list; }

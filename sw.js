@@ -1,7 +1,7 @@
 // Quitt service worker: makes the app work fully offline.
 // All app files are precached; the app has no external dependencies.
 // Your data never passes through here – it stays in the browser storage of this device.
-const CACHE = 'quitt-v35';
+const CACHE = 'quitt-v37';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
 
