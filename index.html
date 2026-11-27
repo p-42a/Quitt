@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quitt</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#eef4fa">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quitt">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<style>
+/* VOICE: calm, light, minimal – a personal ledger without noise
+   IDEA: a ring of who-owes-what, with the plain list one level deeper
+   PICTURE: donut with one segment per list (person), total in its centre
+   COLOUR and TYPE: sky-blue ground, white cards, navy ink, orange accent, blue support (palette 10); system font (no external font requests)
+   LAYOUT: overview (ring, totals, lists) -> list view (tick-off rows), one add button */
+:root{color-scheme:light;--bg:#eef4fa;--card:#fff;--soft:#f3f7fb;--ink:#17263a;--mute:#76869a;--se:#4d5d71;--line:#e1e9f2;--acc:#f28c28;--blue:#3e8ed0;--bd:#c9d7e6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip}
+.wrap{max-width:560px;margin:0 auto;padding:clamp(18px,4vw,40px) 14px 110px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;min-height:44px}
+h1{font-size:clamp(26px,6vw,34px);line-height:1.05;margin:0;font-weight:600;letter-spacing:-.02em}
+.save{font-size:13px;color:var(--mute);white-space:nowrap}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:10px}
+.lab{font-size:13px;color:var(--mute);margin-bottom:4px}
+.ring{position:relative;width:min(220px,62vw);aspect-ratio:1;margin:6px auto 12px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{transition:stroke-dasharray .4s,stroke-dashoffset .4s}
+.ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.ring .mid b{font-size:clamp(24px,6vw,30px);font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.r{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;font-size:15px}
+.r+.r{border-top:1px solid var(--line)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px;vertical-align:0}
+.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.lrow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:52px;background:none;border:0;border-top:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer;padding:0}
+.lrow:first-of-type{border-top:0}
+.lrow.sel{background:var(--soft);border-radius:10px}
+.lrow.dim{opacity:.5}
+.lrow .main{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:52px;background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;padding:0 0 0 6px}
+.lrow .go{background:none;border:0;font:inherit;color:var(--mute);min-width:44px;min-height:52px;cursor:pointer;font-size:20px}
+.ring circle[data-seg]{cursor:pointer}
+.lrow small{color:var(--mute);font-size:13px}
+.addl{width:100%;min-height:48px;margin-top:8px;border:1.5px dashed var(--bd);border-radius:10px;background:none;color:var(--se);font:inherit;cursor:pointer}
+.back{font:inherit;background:none;border:0;color:var(--se);min-height:44px;padding:0;cursor:pointer}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.share{flex:none;width:44px;height:44px;border-radius:50%;background:var(--card);border:0;color:var(--blue);display:grid;place-items:center;cursor:pointer}
+.share svg{width:22px;height:22px}
+.opts{background:var(--card);border-radius:12px;overflow:hidden}
+.opt{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:0 16px;background:none;border:0;border-top:1px solid var(--line);font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.opt:first-child{border-top:0}
+.opt svg{width:22px;height:22px;color:var(--blue);flex:none}
+.opt small{display:block;color:var(--mute);font-size:13px}
+textarea{font:inherit;font-size:15px;width:100%;min-height:160px;border:1px solid var(--bd);border-radius:10px;padding:10px;color:var(--ink);background:var(--card)}
+.title svg{width:20px;height:20px;color:var(--mute);margin-left:6px;vertical-align:1px}
+.pk{display:flex;align-items:center;background:var(--card);border-radius:12px;margin-bottom:8px}
+.pk.cur{outline:1.5px solid var(--blue)}
+.pk .pick{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;font:inherit;background:none;border:0;color:var(--ink);min-height:56px;padding:0 4px 0 16px;cursor:pointer;text-align:left}
+.pk .pick b{font-weight:500}
+.pk .pick span{color:var(--se);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pk .ed{background:none;border:0;color:var(--mute);min-width:64px;min-height:52px;font:inherit;font-size:14px;cursor:pointer}
+.title{font:inherit;font-size:clamp(26px,6vw,34px);font-weight:600;letter-spacing:-.02em;background:none;border:0;color:var(--ink);padding:0;cursor:pointer;text-align:left}
+.chips{display:flex;gap:8px;margin:4px 0 10px}
+.chips button{font:inherit;font-size:15px;min-height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--bd);background:none;color:var(--ink);cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.list{background:var(--card);border-radius:16px;overflow:hidden}
+.row{display:flex;align-items:center;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.tick{flex:none;width:56px;height:60px;border:0;background:none;cursor:pointer;display:grid;place-items:center;color:#a9bccf}
+.tick i{width:24px;height:24px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center}
+.tick:hover i{color:var(--blue)}
+.done .tick i{background:var(--blue);border-color:var(--blue)}
+.done .tick i::after{content:"";width:9px;height:5px;border:2px solid #fff;border-top:0;border-right:0;transform:translateY(-1px) rotate(-45deg)}
+.body{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px 10px 0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:60px}
+.who{font-weight:500}.who em{font-style:normal;color:var(--mute);font-weight:400}
+.dir{display:block;font-size:13px;color:var(--mute)}
+.done .who,.done .amt{color:var(--mute);text-decoration:line-through;font-weight:400}
+.amt{font-weight:500}
+.empty{padding:32px 16px;text-align:center;color:var(--mute)}
+.btn{font:inherit;font-weight:500;min-height:48px;padding:0 20px;border-radius:12px;border:1px solid var(--acc);background:var(--acc);color:var(--ink);cursor:pointer;white-space:nowrap}
+.btn.ghost{background:none;color:var(--ink);border-color:var(--bd)}
+.btn.warn{background:none;color:#a32d2d;border-color:currentColor}
+.tabbar{position:fixed;left:0;right:0;bottom:0;padding-bottom:env(safe-area-inset-bottom);background:#fff;border-top:1px solid var(--bd);display:flex;justify-content:space-around;align-items:center;height:calc(62px + env(safe-area-inset-bottom));z-index:5}
+.tab{background:none;border:0;color:var(--mute);min-width:72px;min-height:52px;display:grid;justify-items:center;align-content:center;gap:2px;font:inherit;font-size:12px;cursor:pointer}
+.tab svg{width:24px;height:24px}
+.tab[aria-current=true]{color:var(--blue)}
+.plus{width:58px;height:58px;border-radius:50%;background:var(--acc);color:#fff;border:0;margin-top:-30px;display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 14px rgb(242 140 40/.35)}
+.plus svg{width:26px;height:26px}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;min-height:48px;width:100%}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.shade{position:fixed;inset:0;background:rgb(23 38 58/.4);display:none;align-items:flex-end;justify-content:center;z-index:9}
+.shade.on{display:flex}
+.sheet{background:var(--bg);width:min(520px,100%);max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:22px 18px 28px}
+@media(min-width:700px){.shade{align-items:center}.sheet{border-radius:18px}}
+.sheet h2{margin:0 0 14px;font-size:22px;font-weight:600}
+.f{display:grid;gap:12px}.f label{display:grid;gap:4px;font-size:14px;color:var(--se)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.acts .btn{flex:1 1 auto}
+@media(prefers-reduced-motion:reduce){.ring circle{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<nav class="tabbar" aria-label="Navigation">
+  <button class="tab" id="tabDash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 4v4.5M19.5 14.5l-4.2-1.4"/></svg>Übersicht</button>
+  <button class="plus" id="add" aria-label="Neuer Posten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="tab" id="tabList"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Liste</button>
+</nav>
+<div class="shade" id="shade"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = n => new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(n);
+// Local calendar date (not UTC), so entries after midnight get the right day.
+const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const MAX_AMOUNT = 1000000;
+const uid = () => 'i' + Math.random().toString(36).slice(2,10);
+const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '';
+const r2 = n => Math.round(n*100)/100;
+const SHADES = ['#f28c28','#3e8ed0','#f7b97a','#8dbbe3','#bfd7ee'];
+
+let state;
+state = {items: [], lists: []}; // filled from the server on start
+// Normalise older saves: ensure lists exist and drop fields no longer used.
+function migrate() {
+  if (!Array.isArray(state.items)) state.items = [];
+  delete state.sample;
+  state.items = state.items.filter(i => i.dir !== 'owe' && !String(i.id).startsWith('sample'));
+  for (const i of state.items) { if (!i.note && i.person) i.note = i.person; delete i.dir; delete i.person; }
+  if (!Array.isArray(state.lists) || !state.lists.length) state.lists = [{id: 'l1', name: 'Privat'}];
+  if (!state.lists.some(l => l.id === state.current)) state.current = state.lists[0].id;
+  for (const i of state.items) if (!state.lists.some(l => l.id === i.list)) i.list = state.lists[0].id;
+}
+migrate();
+
+let ringSel = null; // list id highlighted in the ring (not saved)
+let screen = 'dash', view = 'open', saveTimer = null;
+const listOf = id => state.lists.find(l => l.id === id);
+const openItems = (listId) => state.items.filter(i => !i.done && (!listId || i.list === listId));
+const sumOf = items => r2(items.reduce((s, i) => s + i.amount, 0));
+
+// ---- Overview (ring) ----
+function renderDash() {
+  const open = openItems();
+  const per = {};
+  // One ring segment per list (each list stands for a person); the 5th shade is shared by the rest.
+  for (const i of open) per[i.list] = r2((per[i.list] || 0) + i.amount);
+  const people = Object.entries(per).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  if (ringSel && !per[ringSel]) ringSel = null;
+  const total = people.reduce((s, [, v]) => s + Math.abs(v), 0);
+  let acc = 0;
+  const gap = people.length > 1 ? 0.8 : 0;
+  const segs = people.map(([id, v], k) => {
+    const p = total ? Math.abs(v) / total * 100 : 0;
+    const on = !ringSel || ringSel === id;
+    const seg = `<circle data-seg="${esc(id)}" opacity="${on ? 1 : .3}" cx="21" cy="21" r="15.9155" fill="none" stroke="${SHADES[Math.min(k, 4)]}" stroke-width="${ringSel === id ? 6 : 4}" stroke-dasharray="${Math.max(p - gap, 0.1)} ${100 - Math.max(p - gap, 0.1)}" stroke-dashoffset="${-acc}"/>`;
+    acc += p; return seg;
+  }).join('');
+  const rank = Object.fromEntries(people.map(([id], k) => [id, k]));
+  const lists = state.lists.slice().sort((a, b) => (per[b.id] || 0) - (per[a.id] || 0) || state.lists.indexOf(a) - state.lists.indexOf(b)).map(l => {
+    const o = openItems(l.id); const k = rank[l.id];
+    const dot = k === undefined ? '<span class="dot" style="background:none;border:1.5px solid var(--bd)"></span>' : `<span class="dot" style="background:${SHADES[Math.min(k, 4)]}"></span>`;
+    const cls = ringSel ? (ringSel === l.id ? ' sel' : ' dim') : '';
+    const main = k === undefined ? `data-open="${esc(l.id)}"` : `data-seg="${esc(l.id)}"`;
+    return `<div class="lrow${cls}"><button class="main" ${main}><span>${dot}${esc(l.name)} <small>· ${o.length} offen</small></span><span class="n">${esc(eur(per[l.id] || 0))}</span></button><button class="go" data-open="${esc(l.id)}" aria-label="${esc(l.name)} öffnen">›</button></div>`;
+  }).join('');
+  const selAmt = ringSel ? per[ringSel] : 0;
+  const mid = ringSel
+    ? `<span class="lab" style="margin:0">${esc(listOf(ringSel).name)}</span><b>${esc(eur(selAmt))}</b><span class="lab" style="margin:0">${total ? Math.round(selAmt / total * 100) : 0} % · ${openItems(ringSel).length} offen</span>`
+    : `<span class="lab" style="margin:0">Schulden gesamt</span><b>${esc(eur(sumOf(open)))}</b><span class="lab" style="margin:0">${open.length} offen</span>`;
+  $('app').innerHTML = `<header><h1>Übersicht</h1><span class="save" id="save"></span></header>
+  <div class="card">
+    <div class="ring"><svg viewBox="0 0 42 42" role="img" aria-label="Offene Beträge nach Person"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="#e3ecf5" stroke-width="4"/>${segs}</svg>
+      <div class="mid" style="pointer-events:none">${mid}</div></div>
+    ${lists}<button class="addl" id="addList">+ Neue Liste</button>
+  </div>`;
+}
+
+// ---- List view (tick-off rows) ----
+function renderList() {
+  const l = listOf(state.current);
+  const mine = state.items.filter(i => i.list === l.id);
+  const nOpen = mine.filter(i => !i.done).length, nDone = mine.length - nOpen;
+  // Stable order: newest first, ties broken by entry order so rows never swap places.
+  const pos = new Map(state.items.map((x, n) => [x.id, n]));
+  const key = i => (view === 'done' ? (i.settled || i.date) : i.date) || '';
+  const items = mine.filter(i => view === 'done' ? i.done : !i.done)
+    .sort((a, b) => key(a) === key(b) ? pos.get(b.id) - pos.get(a.id) : (key(a) < key(b) ? 1 : -1));
+  $('app').innerHTML = `<header><button class="back" id="back">‹ Übersicht</button><span class="save" id="save"></span></header>
+  <div class="trow"><button class="title" id="pickList" aria-haspopup="dialog">${esc(l.name)}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button class="share" id="share" aria-label="Exportieren"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button></div>
+  <div class="card" style="margin-top:12px"><div class="lab">Schuldet mir</div><b style="font-size:clamp(22px,6vw,28px);font-weight:500" class="n">${esc(eur(sumOf(mine.filter(i => !i.done))))}</b></div>
+  <div class="chips" role="group" aria-label="Ansicht">${[['open',`Offen (${nOpen})`],['done',`Erledigt (${nDone})`]].map(([k,lab]) => `<button data-v="${k}" aria-pressed="${view===k}">${lab}</button>`).join('')}</div>
+  <div class="list">${items.length ? items.map(i => `<div class="row${i.done?' done':''}">
+    <button class="tick" data-tick="${esc(i.id)}" aria-label="${i.done?'Wieder öffnen':'Als beglichen abhaken'}"><i></i></button>
+    <button class="body" data-edit="${esc(i.id)}"><span><span class="who">${i.note ? esc(i.note) : '<em>Unbekannt</em>'}</span><span class="dir">${i.done && i.settled ? 'beglichen am ' + esc(fmtDate(i.settled)) : 'seit ' + esc(fmtDate(i.date))}</span></span><span class="amt n">${esc(eur(i.amount))}</span></button></div>`).join('')
+    : `<div class="empty">${view === 'open' ? 'Nichts offen in dieser Liste.' : 'Noch nichts abgehakt.'}</div>`}</div>`;
+}
+
+let saveText = '';
+function render() {
+  (screen === 'list' ? renderList : renderDash)();
+  $('save').textContent = saveText;
+  $('tabDash').setAttribute('aria-current', screen === 'dash');
+  $('tabList').setAttribute('aria-current', screen === 'list');
+}
+
+// ---- Persistence (on this device only) ----
+// Only problems are shown; normal saving stays silent.
+function setSave(t) { saveText = t || ''; const el = $('save'); if (el) el.textContent = saveText; }
+const DATA_KEY = 'quitt-data';
+function load() {
+  try {
+    const raw = localStorage.getItem(DATA_KEY);
+    state = raw ? JSON.parse(raw) : {lists: [], items: []};
+    migrate(); render(); setSave('');
+  } catch (e) { migrate(); render(); setSave('Speicher nicht verfügbar'); }
+}
+function persist() {
+  try { localStorage.setItem(DATA_KEY, JSON.stringify(state)); setSave(''); }
+  catch (e) { setSave('Speichern fehlgeschlagen – Speicher voll?'); }
+}
+// Keep several open tabs/windows in sync.
+window.addEventListener('storage', e => { if (e.key === DATA_KEY) load(); });
+// Ask the browser not to evict the data (granted automatically for installed apps on most systems).
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+function commit() { render(); persist(); }
+
+// ---- Sheets ----
+function openSheet(html) { $('sheet').innerHTML = html; $('shade').classList.add('on'); const f = $('sheet').querySelector('input'); if (f) f.focus(); }
+function closeSheet() { $('shade').classList.remove('on'); }
+
+function itemForm(item) {
+  const isNew = !item;
+  const lastList = state.lists.some(l => l.id === state.lastList) ? state.lastList : state.current;
+  const d = item || {note: '', amount: '', list: lastList};
+  openSheet(`<h2>${isNew ? 'Neuer Posten' : 'Posten bearbeiten'}</h2>
+  <form class="f" id="ef">
+    ${state.lists.length > 1 ? `<label>Liste<select id="fList">${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>` : ''}
+    <label>Betrag (€)<input id="fAmount" required type="number" inputmode="decimal" step="0.01" min="0.01" max="1000000" value="${esc(d.amount)}"></label>
+    <label>Wofür (optional)<input id="fNote" value="${esc(d.note)}" placeholder="Konzertkarten"></label>
+    <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
+  </form>`);
+  $('ef').onsubmit = e => {
+    e.preventDefault();
+    const amount = r2(parseFloat(String($('fAmount').value).replace(',', '.')));
+    if (!(amount > 0) || !Number.isFinite(amount) || amount > MAX_AMOUNT) return;
+    const vals = {note: $('fNote').value.trim(), amount, list: $('fList') ? $('fList').value : d.list};
+    if (isNew) { state.items.push({id: uid(), done: false, date: today(), ...vals}); state.lastList = vals.list; }
+    else Object.assign(state.items.find(x => x.id === d.id), vals);
+    closeSheet(); commit();
+  };
+  const del = $('del');
+  if (del) del.onclick = () => { state.items = state.items.filter(x => x.id !== d.id); closeSheet(); commit(); };
+}
+
+function listForm(l) {
+  const isNew = !l;
+  openSheet(`<h2>${isNew ? 'Neue Liste' : 'Liste ändern'}</h2>
+  <form class="f" id="lf"><label>Name<input id="lName" required value="${esc(l ? l.name : '')}" placeholder="WG" autocomplete="off"></label>
+  <div class="acts">${!isNew && state.lists.length > 1 ? '<button type="button" class="btn warn" id="delList">Löschen</button>' : ''}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Anlegen' : 'Speichern'}</button></div></form>`);
+  $('lf').onsubmit = e => {
+    e.preventDefault();
+    const name = $('lName').value.trim(); if (!name) return;
+    if (isNew) { const id = uid(); state.lists.push({id, name}); state.current = id; screen = 'list'; view = 'open'; closeSheet(); commit(); }
+    else { l.name = name; closeSheet(); commit(); }
+  };
+  const del = $('delList');
+  if (del) del.onclick = () => {
+    state.lists = state.lists.filter(x => x.id !== l.id);
+    state.items = state.items.filter(i => i.list !== l.id);
+    if (state.current === l.id) state.current = state.lists[0].id;
+    screen = 'dash'; closeSheet(); commit();
+  };
+}
+
+// Picker for the list view: choose, rename or add a list.
+function pickerSheet() {
+  openSheet(`<h2>Liste wählen</h2>
+  ${state.lists.map(l => {
+    const amt = r2(openItems(l.id).reduce((s, i) => s + i.amount, 0));
+    const cur = l.id === state.current;
+    return `<div class="pk${cur ? ' cur' : ''}"><button class="pick" data-pick="${esc(l.id)}"><b>${esc(l.name)}${cur ? ' ✓' : ''}</b><span>${esc(eur(amt))}</span></button><button class="ed" data-ren="${esc(l.id)}">Ändern</button></div>`;
+  }).join('')}
+  <button class="addl" id="pickAdd">+ Neue Liste</button>`);
+  $('sheet').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { state.current = b.dataset.pick; view = 'open'; closeSheet(); commit(); window.scrollTo(0, 0); });
+  $('sheet').querySelectorAll('[data-ren]').forEach(b => b.onclick = () => listForm(listOf(b.dataset.ren)));
+  $('pickAdd').onclick = () => listForm(null);
+}
+
+// ---- Export (per list) ----
+const fileSafe = n => String(n).replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-') || 'Liste';
+const num = n => n.toFixed(2).replace('.', ',');
+// Prefix cells Excel would read as formulas (CSV injection), then quote as needed.
+const csvCell = v => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[;"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+function listCsv(l) {
+  const rows = state.items.filter(i => i.list === l.id).sort((a, b) => a.date === b.date ? 0 : (a.date < b.date ? -1 : 1));
+  const lines = [['Liste', 'Wofür', 'Betrag (EUR)', 'Status', 'Erstellt', 'Beglichen am']]
+    .concat(rows.map(i => [l.name, i.note || 'Unbekannt', num(i.amount), i.done ? 'Erledigt' : 'Offen', fmtDate(i.date), i.done ? fmtDate(i.settled) : '']));
+  // BOM + semicolons so Excel (German locale) opens it cleanly.
+  return '\ufeff' + lines.map(r => r.map(csvCell).join(';')).join('\r\n');
+}
+// Real .xlsx via SheetJS (mini build), loaded on first use.
+let xlsxReady = null;
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (!xlsxReady) xlsxReady = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.mini.min.js'; // cached by sw.js for offline use
+    sc.onload = () => window.XLSX ? res(window.XLSX) : rej(new Error('xlsx missing'));
+    sc.onerror = () => { xlsxReady = null; rej(new Error('xlsx load failed')); };
+    document.head.appendChild(sc);
+  });
+  return xlsxReady;
+}
+function listXlsx(X, l) {
+  const rows = state.items.filter(i => i.list === l.id).sort((a, b) => a.date === b.date ? 0 : (a.date < b.date ? -1 : 1));
+  const aoa = [['Liste', 'Wofür', 'Betrag (EUR)', 'Status', 'Erstellt', 'Beglichen am']]
+    .concat(rows.map(i => [l.name, i.note || 'Unbekannt', i.amount, i.done ? 'Erledigt' : 'Offen', fmtDate(i.date), i.done ? fmtDate(i.settled) : '']));
+  const open = r2(rows.filter(i => !i.done).reduce((s, i) => s + i.amount, 0));
+  aoa.push([], ['', 'Offen gesamt', open]);
+  const ws = X.utils.aoa_to_sheet(aoa);
+  for (let r = 1; r < aoa.length; r++) { const c = ws[X.utils.encode_cell({r, c: 2})]; if (c && c.t === 'n') c.z = '#,##0.00 "€"'; }
+  ws['!cols'] = [{wch: 14}, {wch: 26}, {wch: 14}, {wch: 10}, {wch: 12}, {wch: 14}];
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, ws, String(l.name).replace(/[\\/?*\[\]:]/g, '').slice(0, 31) || 'Liste');
+  return X.write(wb, {bookType: 'xlsx', type: 'array'});
+}
+function listText(l) {
+  const rows = openItems(l.id);
+  const sum = r2(rows.reduce((s, i) => s + i.amount, 0));
+  if (!rows.length) return `Bei ${l.name} ist alles beglichen (Stand ${fmtDate(today())}).`;
+  return `Offen bei ${l.name}, Stand ${fmtDate(today())}:\n` + rows.map(i => `· ${i.note || 'Unbekannt'}: ${eur(i.amount)}`).join('\n') + `\nGesamt: ${eur(sum)}`;
+}
+function showText(title, text) {
+  openSheet(`<h2>${esc(title)}</h2><textarea id="exText" readonly></textarea>
+  <div class="acts"><button class="btn ghost" data-close>Schließen</button><button class="btn" id="exCopy">Kopieren</button></div>`);
+  $('exText').value = text;
+  $('exCopy').onclick = () => { $('exText').select(); navigator.clipboard.writeText(text).catch(() => {}); };
+}
+// Plain browser download (works because the page is not sandboxed when self-hosted).
+function saveFile(filename, data) {
+  const types = {csv: 'text/csv;charset=utf-8', json: 'application/json', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+  const url = URL.createObjectURL(new Blob([data], {type: types[filename.split('.').pop()] || 'application/octet-stream'}));
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  closeSheet();
+}
+function exportSheet() {
+  const l = listOf(state.current);
+  const ico = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  openSheet(`<h2>${esc(l.name)} exportieren</h2>
+  <div class="opts">
+    <button class="opt" id="exCsv">${ico('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>')}<span>Als Excel-Datei</span></button>
+    <button class="opt" id="exTxt">${ico('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')}<span>Als Text kopieren</span></button>
+    <button class="opt" id="exJson">${ico('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>')}<span>Komplettes Backup</span></button>
+  </div>
+  <div class="acts" style="margin-top:14px"><button class="btn ghost" data-close>Schließen</button></div>`);
+  loadXlsx().catch(() => {});
+  $('exCsv').onclick = async () => {
+    let X = null;
+    try { X = await loadXlsx(); } catch (e) {}
+    if (X) return saveFile(`Quitt-${fileSafe(l.name)}-${today()}.xlsx`, listXlsx(X, l));
+    saveFile(`Quitt-${fileSafe(l.name)}-${today()}.csv`, listCsv(l));
+  };
+  $('exTxt').onclick = () => { const txt = listText(l); navigator.clipboard.writeText(txt).then(() => closeSheet(), () => showText('Text', txt)); };
+  $('exJson').onclick = () => { saveFile(`Quitt-Backup-${today()}.json`, JSON.stringify(state, null, 2)); };
+}
+
+// ---- Events (delegated, since views re-render) ----
+$('app').onclick = e => {
+  const t = e.target;
+  const seg = t.closest('[data-seg]');
+  if (seg) { ringSel = ringSel === seg.dataset.seg ? null : seg.dataset.seg; render(); return; }
+  const open = t.closest('[data-open]');
+  if (open) { state.current = open.dataset.open; screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); return; }
+  if (t.closest('#addList')) return listForm(null);
+  if (t.closest('#back')) { screen = 'dash'; render(); return; }
+  if (t.closest('#pickList')) return pickerSheet();
+  if (t.closest('#share')) return exportSheet();
+  const v = t.closest('[data-v]');
+  if (v) { view = v.dataset.v; render(); return; }
+  const tick = t.closest('[data-tick]');
+  if (tick) { const i = state.items.find(x => x.id === tick.dataset.tick); i.done = !i.done; i.settled = i.done ? today() : undefined; commit(); return; }
+  const ed = t.closest('[data-edit]');
+  if (ed) itemForm(state.items.find(x => x.id === ed.dataset.edit));
+};
+$('add').onclick = () => itemForm(null);
+$('tabDash').onclick = () => { screen = 'dash'; render(); window.scrollTo(0, 0); };
+$('tabList').onclick = () => { screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); };
+$('shade').onclick = e => { if (e.target === $('shade') || e.target.closest('[data-close]')) closeSheet(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+render();
+load();
+// Installable app (PWA): cache the app shell for instant start.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
