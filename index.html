@@ -114,6 +114,14 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 .sugg button{display:block;width:100%;min-height:44px;padding:10px 12px;border:0;border-top:1px solid var(--line);background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
 .sugg button:first-child{border-top:0}
 .sugg b{font-weight:600}
+.welcome{min-height:calc(100dvh - 90px - env(safe-area-inset-top) - env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:center;gap:12px;padding:0 2px 8vh}
+.welcome .brand{display:flex;align-items:center;gap:12px;font-size:clamp(30px,8vw,38px);font-weight:600;letter-spacing:-.02em;margin:8px 0 22px}
+.welcome .brand svg{width:clamp(56px,15vw,72px);height:clamp(56px,15vw,72px)}
+.welcome .ask{color:var(--se);font-size:clamp(18px,5vw,21px);margin-bottom:4px}
+.wbtn{display:flex;align-items:center;gap:18px;width:100%;min-height:84px;padding:12px 22px;line-height:1.2;border:0;border-radius:20px;background:var(--card);font:inherit;font-size:clamp(19px,5.4vw,22px);font-weight:500;color:var(--ink);text-align:left;cursor:pointer;box-shadow:0 1px 0 var(--line)}
+.wbtn svg{width:34px;height:34px;flex:none}
+body.welcome-on .tabbar{display:none}
+body.welcome-on .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.acts .btn{flex:1 1 auto}
 @media(prefers-reduced-motion:reduce){.ring circle{transition:none}}
 </style>
@@ -206,6 +214,22 @@ function renderDash() {
   </div>`;
 }
 
+// ---- Quick start screen (shown once per app session) ----
+function renderWelcome() {
+  const coins = '<ellipse cx="50" cy="68" rx="24" ry="8" fill="#C46A12"/><rect x="26" y="58" width="48" height="10" fill="#C46A12"/><ellipse cx="50" cy="58" rx="24" ry="8" fill="#F28C28"/><ellipse cx="50" cy="48" rx="24" ry="8" fill="#C46A12"/><rect x="26" y="38" width="48" height="10" fill="#C46A12"/><ellipse cx="50" cy="38" rx="24" ry="8" fill="#F7B97A"/>';
+  const ico = (p, c) => `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  $('app').innerHTML = `<div class="welcome">
+    <div class="brand"><svg viewBox="24 28 52 50" aria-hidden="true">${coins}</svg>Quitt</div>
+    <div class="ask">Was möchtest du tun?</div>
+    <button class="wbtn" data-go="add">${ico('<path d="M12 5v14M5 12h14"/>', '#f28c28')}<span>Neuen Posten<br>eintragen</span></button>
+    <button class="wbtn" data-go="tick">${ico('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>', '#3e8ed0')}<span>Etwas abhaken</span></button>
+    <button class="wbtn" data-go="dash">${ico('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 4v4.5M19.5 14.5l-4.2-1.4"/>', '#3e8ed0')}<span>Übersicht<br>ansehen</span></button>
+  </div><span class="save" id="save" hidden></span>`;
+}
+const WELCOME_KEY = 'quitt-welcomed';
+function welcomeSeen() { try { return sessionStorage.getItem(WELCOME_KEY) === '1'; } catch (e) { return false; } }
+function markWelcomed() { try { sessionStorage.setItem(WELCOME_KEY, '1'); } catch (e) {} }
+
 // ---- List view (tick-off rows) ----
 function renderList() {
   openRow = null;
@@ -230,8 +254,9 @@ function renderList() {
 
 let saveText = '';
 function render() {
-  (screen === 'list' ? renderList : renderDash)();
-  $('save').textContent = saveText;
+  (screen === 'welcome' ? renderWelcome : screen === 'list' ? renderList : renderDash)();
+  document.body.classList.toggle('welcome-on', screen === 'welcome');
+  if ($('save')) $('save').textContent = saveText;
   $('tabDash').setAttribute('aria-current', screen === 'dash');
   $('tabList').setAttribute('aria-current', screen === 'list');
 }
@@ -469,6 +494,14 @@ function clearDoneSheet() {
 // ---- Events (delegated, since views re-render) ----
 $('app').onclick = e => {
   const t = e.target;
+  const go = t.closest('[data-go]');
+  if (go) {
+    markWelcomed();
+    const g = go.dataset.go;
+    screen = g === 'tick' ? 'list' : 'dash'; view = 'open'; render(); window.scrollTo(0, 0);
+    if (g === 'add') itemForm(null);
+    return;
+  }
   const seg = t.closest('[data-seg]');
   if (seg) { ringSel = ringSel === seg.dataset.seg ? null : seg.dataset.seg; render(); return; }
   const open = t.closest('[data-open]');
@@ -489,11 +522,13 @@ $('app').onclick = e => {
   if (ed) itemForm(state.items.find(x => x.id === ed.dataset.edit));
 };
 $('add').onclick = () => itemForm(null);
-$('tabDash').onclick = () => { screen = 'dash'; render(); window.scrollTo(0, 0); };
-$('tabList').onclick = () => { screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); };
+$('tabDash').onclick = () => { markWelcomed(); screen = 'dash'; render(); window.scrollTo(0, 0); };
+$('tabList').onclick = () => { markWelcomed(); screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); };
 $('shade').onclick = e => { if (e.target === $('shade') || e.target.closest('[data-close]')) closeSheet(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
+// Quick start screen once per app session (each cold start).
+if (!welcomeSeen()) screen = 'welcome';
 render();
 load();
 // iOS ignores user-scalable=no: block pinch zoom explicitly (double-tap zoom is off via touch-action).
