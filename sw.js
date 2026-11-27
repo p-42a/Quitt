@@ -1,7 +1,7 @@
 // Quitt service worker: makes the app work fully offline.
 // App files are precached; the Excel library from cdnjs is cached on first use.
 // Your data never passes through here – it stays in the browser storage of this device.
-const CACHE = 'quitt-v1';
+const CACHE = 'quitt-v12';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
 const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.mini.min.js';

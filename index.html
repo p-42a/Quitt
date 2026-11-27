@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Quitt</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#eef4fa">
@@ -20,8 +20,12 @@
    LAYOUT: overview (ring, totals, lists) -> list view (tick-off rows), one add button */
 :root{color-scheme:light;--bg:#eef4fa;--card:#fff;--soft:#f3f7fb;--ink:#17263a;--mute:#76869a;--se:#4d5d71;--line:#e1e9f2;--acc:#f28c28;--blue:#3e8ed0;--bd:#c9d7e6}
 *{box-sizing:border-box;min-width:0}
+/* No zooming: no pinch, no double-tap zoom, no text inflation. */
+html{touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+input,select,textarea{-webkit-user-select:text;user-select:text}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip}
-.wrap{max-width:560px;margin:0 auto;padding:clamp(18px,4vw,40px) 14px 110px}
+.wrap{max-width:560px;margin:0 auto;padding:calc(clamp(18px,4vw,40px) + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
 header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;min-height:44px}
 h1{font-size:clamp(26px,6vw,34px);line-height:1.05;margin:0;font-weight:600;letter-spacing:-.02em}
 .save{font-size:13px;color:var(--mute);white-space:nowrap}
@@ -45,7 +49,6 @@ h1{font-size:clamp(26px,6vw,34px);line-height:1.05;margin:0;font-weight:600;lett
 .ring circle[data-seg]{cursor:pointer}
 .lrow small{color:var(--mute);font-size:13px}
 .addl{width:100%;min-height:48px;margin-top:8px;border:1.5px dashed var(--bd);border-radius:10px;background:none;color:var(--se);font:inherit;cursor:pointer}
-.back{font:inherit;background:none;border:0;color:var(--se);min-height:44px;padding:0;cursor:pointer}
 .trow{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .share{flex:none;width:44px;height:44px;border-radius:50%;background:var(--card);border:0;color:var(--blue);display:grid;place-items:center;cursor:pointer}
 .share svg{width:22px;height:22px}
@@ -93,10 +96,11 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .shade{position:fixed;inset:0;background:rgb(23 38 58/.4);display:none;align-items:flex-end;justify-content:center;z-index:9}
 .shade.on{display:flex}
-.sheet{background:var(--bg);width:min(520px,100%);max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:22px 18px 28px}
+.sheet{background:var(--bg);width:min(520px,100%);max-height:85vh;max-height:calc(100dvh - 24px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;border-radius:18px 18px 0 0;padding:22px 18px calc(28px + env(safe-area-inset-bottom))}
 @media(min-width:700px){.shade{align-items:center}.sheet{border-radius:18px}}
 .sheet h2{margin:0 0 14px;font-size:22px;font-weight:600}
 .f{display:grid;gap:12px}.f label{display:grid;gap:4px;font-size:14px;color:var(--se)}
+.err{color:#a32d2d;font-size:13px}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.acts .btn{flex:1 1 auto}
 @media(prefers-reduced-motion:reduce){.ring circle{transition:none}}
 </style>
@@ -118,6 +122,15 @@ const eur = n => new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}
 // Local calendar date (not UTC), so entries after midnight get the right day.
 const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const MAX_AMOUNT = 1000000;
+// Accepts German and English notation: 12,5 · 12.50 · 1.234,56 · 1,234.56 · "12 €".
+function parseAmount(raw) {
+  let t = String(raw).replace(/[^\d.,]/g, '');
+  const lastSep = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
+  if (lastSep >= 0 && t.length - lastSep - 1 <= 2) t = t.slice(0, lastSep).replace(/[.,]/g, '') + '.' + t.slice(lastSep + 1);
+  else t = t.replace(/[.,]/g, '');
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? r2(n) : NaN;
+}
 const uid = () => 'i' + Math.random().toString(36).slice(2,10);
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '';
 const r2 = n => Math.round(n*100)/100;
@@ -150,7 +163,7 @@ function renderDash() {
   // One ring segment per list (each list stands for a person); the 5th shade is shared by the rest.
   for (const i of open) per[i.list] = r2((per[i.list] || 0) + i.amount);
   const people = Object.entries(per).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  if (ringSel && !per[ringSel]) ringSel = null;
+  if (ringSel && !listOf(ringSel)) ringSel = null; // empty lists can be selected too
   const total = people.reduce((s, [, v]) => s + Math.abs(v), 0);
   let acc = 0;
   const gap = people.length > 1 ? 0.8 : 0;
@@ -165,13 +178,13 @@ function renderDash() {
     const o = openItems(l.id); const k = rank[l.id];
     const dot = k === undefined ? '<span class="dot" style="background:none;border:1.5px solid var(--bd)"></span>' : `<span class="dot" style="background:${SHADES[Math.min(k, 4)]}"></span>`;
     const cls = ringSel ? (ringSel === l.id ? ' sel' : ' dim') : '';
-    const main = k === undefined ? `data-open="${esc(l.id)}"` : `data-seg="${esc(l.id)}"`;
-    return `<div class="lrow${cls}"><button class="main" ${main}><span>${dot}${esc(l.name)} <small>· ${o.length} offen</small></span><span class="n">${esc(eur(per[l.id] || 0))}</span></button><button class="go" data-open="${esc(l.id)}" aria-label="${esc(l.name)} öffnen">›</button></div>`;
+    const main = `data-seg="${esc(l.id)}"`; // same behaviour for every row; › opens the list
+    return `<div class="lrow${cls}"><button class="main" ${main}><span>${dot}${esc(l.name)}</span><span class="n">${esc(eur(per[l.id] || 0))}</span></button><button class="go" data-open="${esc(l.id)}" aria-label="${esc(l.name)} öffnen">›</button></div>`;
   }).join('');
-  const selAmt = ringSel ? per[ringSel] : 0;
+  const selAmt = ringSel ? (per[ringSel] || 0) : 0;
   const mid = ringSel
-    ? `<span class="lab" style="margin:0">${esc(listOf(ringSel).name)}</span><b>${esc(eur(selAmt))}</b><span class="lab" style="margin:0">${total ? Math.round(selAmt / total * 100) : 0} % · ${openItems(ringSel).length} offen</span>`
-    : `<span class="lab" style="margin:0">Schulden gesamt</span><b>${esc(eur(sumOf(open)))}</b><span class="lab" style="margin:0">${open.length} offen</span>`;
+    ? `<span class="lab" style="margin:0">${esc(listOf(ringSel).name)}</span><b>${esc(eur(selAmt))}</b><span class="lab" style="margin:0">${total ? Math.round(selAmt / total * 100) : 0} %</span>`
+    : `<span class="lab" style="margin:0">Schulden gesamt</span><b>${esc(eur(sumOf(open)))}</b>`;
   $('app').innerHTML = `<header><h1>Übersicht</h1><span class="save" id="save"></span></header>
   <div class="card">
     <div class="ring"><svg viewBox="0 0 42 42" role="img" aria-label="Offene Beträge nach Person"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="#e3ecf5" stroke-width="4"/>${segs}</svg>
@@ -190,7 +203,7 @@ function renderList() {
   const key = i => (view === 'done' ? (i.settled || i.date) : i.date) || '';
   const items = mine.filter(i => view === 'done' ? i.done : !i.done)
     .sort((a, b) => key(a) === key(b) ? pos.get(b.id) - pos.get(a.id) : (key(a) < key(b) ? 1 : -1));
-  $('app').innerHTML = `<header><button class="back" id="back">‹ Übersicht</button><span class="save" id="save"></span></header>
+  $('app').innerHTML = `<header style="min-height:0;margin:0"><span class="save" id="save"></span></header>
   <div class="trow"><button class="title" id="pickList" aria-haspopup="dialog">${esc(l.name)}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
   <button class="share" id="share" aria-label="Exportieren"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button></div>
   <div class="card" style="margin-top:12px"><div class="lab">Schuldet mir</div><b style="font-size:clamp(22px,6vw,28px);font-weight:500" class="n">${esc(eur(sumOf(mine.filter(i => !i.done))))}</b></div>
@@ -231,24 +244,25 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 function commit() { render(); persist(); }
 
 // ---- Sheets ----
-function openSheet(html) { $('sheet').innerHTML = html; $('shade').classList.add('on'); const f = $('sheet').querySelector('input'); if (f) f.focus(); }
-function closeSheet() { $('shade').classList.remove('on'); }
+function openSheet(html) { $('sheet').innerHTML = html; $('sheet').scrollTop = 0; $('shade').classList.add('on'); document.body.style.overflow = 'hidden'; const f = $('sheet').querySelector('input'); if (f) f.focus(); }
+function closeSheet() { $('shade').classList.remove('on'); document.body.style.overflow = ''; }
 
 function itemForm(item) {
   const isNew = !item;
   const lastList = state.lists.some(l => l.id === state.lastList) ? state.lastList : state.current;
   const d = item || {note: '', amount: '', list: lastList};
   openSheet(`<h2>${isNew ? 'Neuer Posten' : 'Posten bearbeiten'}</h2>
-  <form class="f" id="ef">
+  <form class="f" id="ef" autocomplete="off">
     ${state.lists.length > 1 ? `<label>Liste<select id="fList">${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>` : ''}
-    <label>Betrag (€)<input id="fAmount" required type="number" inputmode="decimal" step="0.01" min="0.01" max="1000000" value="${esc(d.amount)}"></label>
-    <label>Wofür (optional)<input id="fNote" value="${esc(d.note)}" placeholder="Konzertkarten"></label>
+    <label>Betrag (€)<input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="decimal" placeholder="0,00" value="${d.amount === '' ? '' : esc(String(d.amount).replace('.', ','))}"><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
+    <label>Wofür (optional)<input id="fNote" name="note-${Date.now()}" value="${esc(d.note)}" placeholder="Konzertkarten" autocomplete="off" autocorrect="off" spellcheck="false"></label>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
   </form>`);
+  $('fAmount').oninput = () => { $('fErr').hidden = true; };
   $('ef').onsubmit = e => {
     e.preventDefault();
-    const amount = r2(parseFloat(String($('fAmount').value).replace(',', '.')));
-    if (!(amount > 0) || !Number.isFinite(amount) || amount > MAX_AMOUNT) return;
+    const amount = parseAmount($('fAmount').value);
+    if (!(amount > 0) || amount > MAX_AMOUNT) { $('fErr').hidden = false; $('fAmount').focus(); return; }
     const vals = {note: $('fNote').value.trim(), amount, list: $('fList') ? $('fList').value : d.list};
     if (isNew) { state.items.push({id: uid(), done: false, date: today(), ...vals}); state.lastList = vals.list; }
     else Object.assign(state.items.find(x => x.id === d.id), vals);
@@ -258,7 +272,8 @@ function itemForm(item) {
   if (del) del.onclick = () => { state.items = state.items.filter(x => x.id !== d.id); closeSheet(); commit(); };
 }
 
-function listForm(l) {
+// fromPicker: opened from "Liste wählen" – return there afterwards.
+function listForm(l, fromPicker) {
   const isNew = !l;
   openSheet(`<h2>${isNew ? 'Neue Liste' : 'Liste ändern'}</h2>
   <form class="f" id="lf"><label>Name<input id="lName" required value="${esc(l ? l.name : '')}" placeholder="WG" autocomplete="off"></label>
@@ -266,7 +281,8 @@ function listForm(l) {
   $('lf').onsubmit = e => {
     e.preventDefault();
     const name = $('lName').value.trim(); if (!name) return;
-    if (isNew) { const id = uid(); state.lists.push({id, name}); state.current = id; screen = 'list'; view = 'open'; closeSheet(); commit(); }
+    // New list: keep the current screen and list; from the picker, show the picker again.
+    if (isNew) { state.lists.push({id: uid(), name}); commit(); if (fromPicker) pickerSheet(); else closeSheet(); }
     else { l.name = name; closeSheet(); commit(); }
   };
   const del = $('delList');
@@ -274,7 +290,7 @@ function listForm(l) {
     state.lists = state.lists.filter(x => x.id !== l.id);
     state.items = state.items.filter(i => i.list !== l.id);
     if (state.current === l.id) state.current = state.lists[0].id;
-    screen = 'dash'; closeSheet(); commit();
+    closeSheet(); commit(); // stay in the list view, showing the next list
   };
 }
 
@@ -289,7 +305,7 @@ function pickerSheet() {
   <button class="addl" id="pickAdd">+ Neue Liste</button>`);
   $('sheet').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { state.current = b.dataset.pick; view = 'open'; closeSheet(); commit(); window.scrollTo(0, 0); });
   $('sheet').querySelectorAll('[data-ren]').forEach(b => b.onclick = () => listForm(listOf(b.dataset.ren)));
-  $('pickAdd').onclick = () => listForm(null);
+  $('pickAdd').onclick = () => listForm(null, true);
 }
 
 // ---- Export (per list) ----
@@ -380,7 +396,6 @@ $('app').onclick = e => {
   const open = t.closest('[data-open]');
   if (open) { state.current = open.dataset.open; screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); return; }
   if (t.closest('#addList')) return listForm(null);
-  if (t.closest('#back')) { screen = 'dash'; render(); return; }
   if (t.closest('#pickList')) return pickerSheet();
   if (t.closest('#share')) return exportSheet();
   const v = t.closest('[data-v]');
@@ -398,6 +413,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 
 render();
 load();
+// iOS ignores user-scalable=no: block pinch zoom explicitly (double-tap zoom is off via touch-action).
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), {passive: false}));
 // Installable app (PWA): cache the app shell for instant start.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
