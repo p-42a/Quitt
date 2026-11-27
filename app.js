@@ -362,7 +362,8 @@ function listXlsx(l) {
     {name: 'xl/worksheets/sheet1.xml', text: head + `<worksheet xmlns="${NS}/spreadsheetml/2006/main"><cols>${cols}</cols><sheetData>${sheetRows}</sheetData></worksheet>`},
   ]);
 }
-const MIME = {csv: 'text/csv;charset=utf-8', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+const MIME = {csv: 'text/csv', // no charset parameter: iOS would then save the file as .txt
+  pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
 // ---- Minimal PDF writer (Helvetica, WinAnsi encoding), no dependencies ----
 const CP1252 = {'€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '•': 0x95, '–': 0x96, '—': 0x97, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94};
 const pdfBytes = s => Uint8Array.from([...String(s)], c => { const n = c.codePointAt(0); return CP1252[c] ?? (n < 256 ? n : 63); });
@@ -370,40 +371,45 @@ const pdfEsc = s => String(s).replace(/[\\()]/g, m => '\\' + m).replace(/[\r\n\t
 // Rough Helvetica advance widths, enough to right-align amounts.
 const pdfWidth = (s, size) => [...String(s)].reduce((w, c) => w + (/[ ,. ]/.test(c) ? 278 : 556), 0) * size / 1000;
 function listPdf(l) {
-  // Layout follows DIN 5008 form B (A4, mm grid); only open items are listed.
-  const rows = openItems(l.id);
+  // Layout follows DIN 5008 form B (A4, mm grid): open items with total, then paid items in grey.
+  const byDate = k => (a, b) => (a[k] || '') === (b[k] || '') ? 0 : ((a[k] || '') < (b[k] || '') ? -1 : 1);
+  const open = state.items.filter(i => i.list === l.id && !i.done).sort(byDate('date'));
+  const paid = state.items.filter(i => i.list === l.id && i.done).sort(byDate('settled'));
   const money = n => n.toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €';
-  const total = r2(rows.reduce((s, i) => s + i.amount, 0));
   const W = 595.28, H = 841.89, mm = v => v * 72 / 25.4, top = v => H - mm(v);
   const L = mm(25), R = mm(190), pages = [];
+  const INK = '0.08 0.09 0.11 rg', GREY = '0.6 0.63 0.67 rg', MUTE = '0.48 0.5 0.54 rg', BLUE = '0.18 0.36 1 rg';
   let ops = [], y = 0;
   const text = (x, s, size, bold) => ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${y.toFixed(1)} Td (${pdfEsc(s)}) Tj ET`);
   const right = (s, size, bold) => text(R - pdfWidth(s, size), s, size, bold);
-  const rule = (dark) => ops.push(`${dark ? '0.08 0.09 0.11 RG 1 w' : '0.86 0.87 0.89 RG 0.7 w'} ${L.toFixed(1)} ${y.toFixed(1)} m ${R.toFixed(1)} ${y.toFixed(1)} l S`);
+  const rule = dark => ops.push(`${dark ? '0.08 0.09 0.11 RG 1 w' : '0.77 0.79 0.83 RG 0.8 w'} ${L.toFixed(1)} ${y.toFixed(1)} m ${R.toFixed(1)} ${y.toFixed(1)} l S`);
   const marks = () => {
     ops.push('0.6 0.63 0.67 RG 0.8 w');
     for (const [at, len] of [[105, 5], [148.5, 7], [210, 5]]) ops.push(`${mm(3).toFixed(1)} ${top(at).toFixed(1)} m ${mm(3 + len).toFixed(1)} ${top(at).toFixed(1)} l S`);
   };
-  const header = () => {
-    text(L, 'Pos.', 9, true); text(mm(40), 'Beschreibung', 9, true); text(mm(135), 'Datum', 9, true); right('Betrag', 9, true);
-    y -= mm(2); rule(true); y -= mm(6);
+  const newPage = () => { if (ops.length) pages.push(ops.join('\n')); ops = [INK]; marks(); y = top(20); };
+  const room = need => { if (y - need < mm(25)) newPage(); };
+  const short = s => s.length > 48 ? s.slice(0, 47) + '…' : s;
+  const section = (title, color, dark) => { room(mm(18)); ops.push(color); text(L, title, 10, true); ops.push(INK); y -= mm(2.5); rule(dark); y -= mm(6); };
+  const row = (pos, note, date, amount, color) => {
+    room(mm(8)); ops.push(color);
+    text(L, pos, 10); text(mm(40), short(note || 'Unbekannt'), 10); text(mm(135), date, 10); right(money(amount), 10);
+    ops.push(INK); y -= mm(7);
   };
-  const newPage = startAt => { if (ops.length) pages.push(ops.join('\n')); ops = ['0.08 0.09 0.11 rg']; marks(); y = top(startAt); };
-  newPage(62);
-  ops.push('0.48 0.5 0.54 rg'); text(mm(125), 'Datum', 9); ops.push('0.08 0.09 0.11 rg');
+  newPage();
+  y = top(62);
+  ops.push(MUTE); text(mm(125), 'Datum', 9); ops.push(INK);
   text(mm(185) - pdfWidth(fmtDate(today()), 9), fmtDate(today()), 9);
-  y = top(103.4); header();
-  rows.forEach((i, n) => {
-    if (y < mm(30)) { newPage(20); header(); }
-    const note = i.note || 'Unbekannt';
-    text(L, String(n + 1), 10);
-    text(mm(40), note.length > 48 ? note.slice(0, 47) + '…' : note, 10);
-    text(mm(135), fmtDate(i.date), 10);
-    right(money(i.amount), 10);
-    y -= mm(2.5); rule(rows.length === n + 1); y -= mm(5.5);
-  });
-  if (y < mm(30)) newPage(20);
-  y -= mm(1); text(mm(135), 'Gesamt', 10, true); right(money(total), 10, true);
+  y = top(103.4);
+  section('Offen', BLUE, true);
+  open.forEach((i, n) => row(String(n + 1), i.note, fmtDate(i.date), i.amount, INK));
+  room(mm(10)); y += mm(4.5); rule(true); y -= mm(6);
+  text(mm(135), 'Offen gesamt', 10, true); right(money(sumOf(open)), 10, true);
+  if (paid.length) {
+    y -= mm(14);
+    section('Bezahlt', MUTE, false);
+    paid.forEach(i => row('–', i.note, i.settled ? 'am ' + fmtDate(i.settled) : '', i.amount, GREY));
+  }
   pages.push(ops.join('\n'));
   // Objects: 1 catalog, 2 page tree, 3/4 fonts, then page + content stream per page.
   const objs = [null, '<< /Type /Catalog /Pages 2 0 R >>', '',
