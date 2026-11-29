@@ -1,18 +1,6 @@
 // Quitt app logic. Kept out of index.html so the Content Security Policy can forbid inline scripts.
 // Refuse to run inside a frame on another site (clickjacking).
 if (window.top !== window.self) { document.body.textContent = 'Quitt kann nicht eingebettet werden.'; throw new Error('framed'); }
-// Launch animation (D1): blue flood, then wipe up. Once per session; skipped for reduced motion.
-(function(){
-  let seen = false;
-  try { seen = sessionStorage.getItem('quitt-opened') === '1'; sessionStorage.setItem('quitt-opened', '1'); } catch (e) {}
-  if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const o = document.createElement('div');
-  o.id = 'opener'; o.setAttribute('aria-hidden', 'true'); o.innerHTML = '<i></i>';
-  document.body.appendChild(o);
-  const done = () => o.remove();
-  o.addEventListener('animationend', e => { if (e.target === o) done(); });
-  setTimeout(done, 2500);
-})();
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -26,7 +14,7 @@ const fmtCents = c => (c / 100).toLocaleString('de-DE', {minimumFractionDigits: 
 const uid = () => 'i' + Math.random().toString(36).slice(2,10);
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '';
 const r2 = n => Math.round(n*100)/100;
-const SHADES = ['#2f5bff','#3a3f47','#8fa6ff','#9aa1ab','#d9dee7'];
+const SHADES = ['#1d1d1b','#e8865f','#4f8f5c','#3c6fb0','#b9b9b2'];
 
 let state;
 state = {items: [], lists: []}; // filled from the server on start
@@ -53,47 +41,34 @@ function migrate() {
 }
 migrate();
 
-let ringSel = null; // list id highlighted in the ring (not saved)
+let selList = null; // list card selected on the overview (not saved)
 let screen = 'dash', view = 'open', saveTimer = null;
 const listOf = id => state.lists.find(l => l.id === id);
 const openItems = (listId) => state.items.filter(i => !i.done && (!listId || i.list === listId));
 const sumOf = items => r2(items.reduce((s, i) => s + i.amount, 0));
 
-// ---- Overview (ring) ----
+// ---- Overview (total, list cards) ----
 function renderDash() {
   const open = openItems();
   const per = {};
-  // One ring segment per list (each list stands for a person); the 5th shade is shared by the rest.
   for (const i of open) per[i.list] = r2((per[i.list] || 0) + i.amount);
+  // Lists with money owed, largest first; each gets a colour dot (the 5th colour is shared by the rest).
   const people = Object.entries(per).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  if (ringSel && !listOf(ringSel)) ringSel = null; // empty lists can be selected too
-  const total = people.reduce((s, [, v]) => s + Math.abs(v), 0);
-  let acc = 0;
-  const gap = people.length > 1 ? 0.8 : 0;
-  const segs = people.map(([id, v], k) => {
-    const p = total ? Math.abs(v) / total * 100 : 0;
-    const on = !ringSel || ringSel === id;
-    const seg = `<circle data-seg="${esc(id)}" opacity="${on ? 1 : .3}" cx="21" cy="21" r="15.9155" fill="none" stroke="${SHADES[Math.min(k, 4)]}" stroke-width="${ringSel === id ? 6 : 4}" stroke-dasharray="${Math.max(p - gap, 0.1)} ${100 - Math.max(p - gap, 0.1)}" stroke-dashoffset="${-acc}"/>`;
-    acc += p; return seg;
-  }).join('');
+  if (selList && !listOf(selList)) selList = null; // empty lists can be selected too
   const rank = Object.fromEntries(people.map(([id], k) => [id, k]));
+  const colour = id => rank[id] === undefined ? 'var(--bd)' : SHADES[Math.min(rank[id], 4)];
   const lists = state.lists.slice().sort((a, b) => (per[b.id] || 0) - (per[a.id] || 0) || state.lists.indexOf(a) - state.lists.indexOf(b)).map(l => {
-    const o = openItems(l.id); const k = rank[l.id];
-    const dot = k === undefined ? '<span class="dot" style="background:none;border:1.5px solid var(--bd)"></span>' : `<span class="dot" style="background:${SHADES[Math.min(k, 4)]}"></span>`;
-    const cls = ringSel ? (ringSel === l.id ? ' sel' : ' dim') : '';
-    const main = `data-seg="${esc(l.id)}"`; // same behaviour for every row; › opens the list
-    return `<div class="lrow${cls}"><button class="main" ${main}><span>${dot}${esc(l.name)}</span><span class="n">${esc(eur(per[l.id] || 0))}</span></button><button class="go" data-open="${esc(l.id)}" aria-label="${esc(l.name)} öffnen">›</button></div>`;
+    const v = per[l.id] || 0;
+    return `<button class="cd${selList === l.id ? ' on' : ''}" data-seg="${esc(l.id)}"><span class="nm"><span class="dot" style="background:${colour(l.id)}"></span>${esc(l.name)}</span><span class="v${v ? '' : ' zero'}">${esc(eur(v))}</span></button>`;
   }).join('');
-  const selAmt = ringSel ? (per[ringSel] || 0) : 0;
-  const mid = ringSel
-    ? `<span class="lab" style="margin:0">${esc(listOf(ringSel).name)}</span><b>${esc(eur(selAmt))}</b>`
-    : `<span class="lab" style="margin:0">Schulden gesamt</span><b>${esc(eur(sumOf(open)))}</b>`;
-  $('app').innerHTML = `<header><h1>Übersicht</h1><span class="save" id="save"></span></header>
-  <div class="card">
-    <div class="ring"><svg viewBox="0 0 42 42" role="img" aria-label="Offene Beträge nach Person"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="#e6e9ef" stroke-width="4"/>${segs}</svg>
-      <div class="mid" style="pointer-events:none">${mid}</div></div>
-    ${lists}<button class="addl" id="addList">+ Neue Liste</button>
-  </div>`;
+  const sel = selList && listOf(selList);
+  const label = sel ? esc(sel.name) : 'Schulden gesamt';
+  const amount = sel ? (per[selList] || 0) : sumOf(open);
+  $('app').innerHTML = `<span class="save" id="save"></span>
+  <div class="sumbox"><div class="lab">${label}</div><b id="sumAmt">${esc(eur(amount))}</b></div>
+  <div class="cards">${lists}</div>
+  ${sel ? `<div class="strips"><button class="strip light" data-open="${esc(sel.id)}">Öffnen →</button></div>` : ''}
+  <div class="strips"><button class="strip" id="addList">Liste erstellen →</button></div>`;
 }
 
 
@@ -108,10 +83,14 @@ function renderList() {
   const key = i => (view === 'done' ? (i.settled || i.date) : i.date) || '';
   const items = mine.filter(i => view === 'done' ? i.done : !i.done)
     .sort((a, b) => key(a) === key(b) ? pos.get(b.id) - pos.get(a.id) : (key(a) < key(b) ? 1 : -1));
-  $('app').innerHTML = `<header style="min-height:0;margin:0"><span class="save" id="save"></span></header>
-  <div class="trow"><button class="title" id="pickList" aria-haspopup="dialog">${esc(l.name)}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-  <button class="share" id="share" aria-label="Exportieren"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button></div>
-  <div class="card" style="margin-top:12px"><div class="lab">Schuldet mir</div><b style="font-size:clamp(22px,6vw,28px);font-weight:500" class="n">${esc(eur(sumOf(mine.filter(i => !i.done))))}</b></div>
+  $('app').innerHTML = `<span class="save" id="save"></span>
+  <div class="lcard"><div class="lhead"><button class="lsel" id="pickList" aria-haspopup="listbox" aria-expanded="false"><span>${esc(l.name)}</span><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></i></button>
+    <div class="pickDd" id="pickDd" role="listbox" aria-label="Liste wählen" hidden>${state.lists.map(x => {
+      const cur = x.id === l.id;
+      return `<div class="pk${cur ? ' cur' : ''}"><button class="pick" role="option" aria-selected="${cur}" data-pick="${esc(x.id)}"><span>${esc(x.name)}</span></button><button class="ed" data-ren="${esc(x.id)}" aria-label="${esc(x.name)} bearbeiten"><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></i></button></div>`;
+    }).join('')}<button class="pickAdd" id="pickAdd">＋ Liste erstellen</button></div>
+    <div class="lab">Schuldet mir</div><b class="n">${esc(eur(sumOf(mine.filter(i => !i.done))))}</b></div></div>
+  <div class="strips"><button class="strip" id="share">Export →</button></div>
   <div class="chips" role="group" aria-label="Ansicht">${[['open',`Offen (${nOpen})`],['done',`Erledigt (${nDone})`]].map(([k,lab]) => `<button data-v="${k}" aria-pressed="${view===k}">${lab}</button>`).join('')}${view === 'done' && nDone ? '<button class="clear" id="clearDone">Leeren</button>' : ''}</div>
   <div class="list">${items.length ? items.map(i => `<div class="row${i.done?' done':''}" data-row="${esc(i.id)}"><button class="rdel" data-swdel="${esc(i.id)}" tabindex="-1">Löschen</button><div class="rc">
     <button class="tick" data-tick="${esc(i.id)}" aria-label="${i.done?'Wieder öffnen':'Als beglichen abhaken'}"><i></i></button>
@@ -125,8 +104,8 @@ const EASE = 'cubic-bezier(.32,.72,0,1)';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let shownScreen = null, newItemId = null;
 function afterRender() {
-  const bar = document.querySelector('.tabbar');
-  if (bar) bar.dataset.at = screen;
+  const tabs = document.querySelector('.tabs');
+  if (tabs) tabs.dataset.at = screen;
   const prev = shownScreen;
   shownScreen = screen;
   const added = newItemId;
@@ -134,19 +113,16 @@ function afterRender() {
   if (calm()) return;
   // Screen change: the new screen slides in from the side it comes from.
   if (prev && prev !== screen) $('app').animate([{opacity: 0, transform: `translateX(${screen === 'list' ? 28 : -28}px)`}, {opacity: 1, transform: 'none'}], {duration: 380, easing: EASE});
-  // Ring grows and the total counts up when the overview is entered or behind the launch animation.
-  const intro = !!$('opener');
-  if (screen === 'dash' && (intro || (prev && prev !== 'dash'))) growRing(intro ? 900 : 0);
+  // The total counts up when the overview is entered.
+  if (screen === 'dash' && prev && prev !== 'dash') countUp(0);
   // A freshly added item slides into the list.
   const row = added && document.querySelector(`[data-row="${CSS.escape(added)}"]`);
   if (row) { const h = row.offsetHeight; row.animate([{height: '0px', opacity: 0}, {height: h + 'px', opacity: 1}], {duration: 380, easing: EASE}); }
 }
-function growRing(delay) {
-  document.querySelectorAll('.ring circle[data-seg]').forEach(c => {
-    c.animate([{strokeDasharray: '0 100'}, {strokeDasharray: c.getAttribute('stroke-dasharray')}], {duration: 900, delay, easing: EASE, fill: 'backwards'});
-  });
-  const b = document.querySelector('.ring .mid b');
-  if (!b || ringSel) return;
+function countUp(delay) {
+  // The total counts up.
+  const b = $('sumAmt');
+  if (!b || selList) return;
   const end = sumOf(openItems()), t0 = performance.now() + delay;
   const step = t => {
     if (!b.isConnected) return;
@@ -199,22 +175,40 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 function commit() { render(); persist(); }
 
 // ---- Sheets ----
-function openSheet(html) { $('sheet').innerHTML = html; $('sheet').scrollTop = 0; $('shade').classList.add('on'); document.body.style.overflow = 'hidden'; const f = $('sheet').querySelector('input'); if (f) f.focus(); }
+function openSheet(html, center) { $('shade').classList.toggle('center', !!center); $('sheet').innerHTML = html; $('sheet').scrollTop = 0; $('shade').classList.add('on'); document.body.style.overflow = 'hidden'; const f = $('sheet').querySelector('input'); if (f) f.focus(); }
 function closeSheet() { $('shade').classList.remove('on'); document.body.style.overflow = ''; }
 
 function itemForm(item) {
   const isNew = !item;
-  // Preselect: the open list in the list view; on the overview the list selected in the ring, else the last used one.
+  // Preselect: the open list in the list view; on the overview the selected list card, else the last used one.
   const has = id => state.lists.some(l => l.id === id);
-  const lastList = screen === 'list' ? state.current : (ringSel && has(ringSel) ? ringSel : has(state.lastList) ? state.lastList : state.current);
+  const lastList = screen === 'list' ? state.current : (selList && has(selList) ? selList : has(state.lastList) ? state.lastList : state.current);
   const d = item || {note: '', amount: '', list: lastList};
   openSheet(`<h2>${isNew ? 'Neuer Posten' : 'Posten bearbeiten'}</h2>
   <form class="f" id="ef" autocomplete="off">
-    ${state.lists.length > 1 ? `<label>Liste<select id="fList">${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>` : ''}
+    ${state.lists.length > 1 ? `<div class="ddWrap"><span class="ddLab" id="fListLab">Liste</span>
+    <button type="button" class="ddBtn" id="fListBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="fListLab fListBtn"><span id="fListName">${esc((listOf(d.list) || state.lists[0]).name)}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="ddList" id="fListDd" role="listbox" aria-labelledby="fListLab" hidden>${state.lists.map(l => `<button type="button" role="option" data-fl="${esc(l.id)}" aria-selected="${l.id === d.list}"><span>${esc(l.name)}</span></button>`).join('')}</div>
+    <select id="fList" hidden>${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>` : ''}
     <label>Betrag (€)<span class="amtWrap"><input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="numeric" value="${fmtCents(d.amount === '' ? 0 : Math.round(d.amount * 100))}"><i aria-hidden="true">€</i></span><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
     <div class="noteWrap"><label>Wofür (optional)<input id="fNote" maxlength="120" name="note-${Date.now()}" value="${esc(d.note)}" placeholder="Konzertkarten" autocomplete="off" autocorrect="off" spellcheck="false"></label><div id="fSugg" class="sugg" hidden></div></div>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
   </form>`);
+  // List dropdown drives the (hidden) select that the form reads.
+  if ($('fListBtn')) {
+    const dd = $('fListDd'), btn = $('fListBtn');
+    const show = on => { dd.hidden = !on; btn.setAttribute('aria-expanded', on); };
+    btn.onclick = e => { e.stopPropagation(); show(dd.hidden); if (!dd.hidden) (dd.querySelector('[aria-selected=true]') || dd.firstElementChild).focus(); };
+    dd.querySelectorAll('[data-fl]').forEach(o => o.onclick = e => {
+      e.stopPropagation();
+      $('fList').value = o.dataset.fl;
+      $('fListName').textContent = o.textContent;
+      dd.querySelectorAll('[data-fl]').forEach(x => x.setAttribute('aria-selected', x === o));
+      show(false); btn.focus();
+    });
+    $('ef').addEventListener('click', e => { if (!dd.hidden && !dd.contains(e.target)) show(false); }); // form is rebuilt each time, so no listeners pile up
+    dd.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); show(false); btn.focus(); } });
+  }
   // Every edit re-reads the digits, so typing appends a cent digit and backspace drops the last one.
   const amt = $('fAmount');
   let lastCents = centsOf(amt.value);
@@ -268,17 +262,16 @@ function itemForm(item) {
   if (del) del.onclick = () => { state.items = state.items.filter(x => x.id !== d.id); closeSheet(); commit(); };
 }
 
-// fromPicker: opened from "Liste wählen" – return there afterwards.
-function listForm(l, fromPicker) {
+function listForm(l) {
   const isNew = !l;
-  openSheet(`<h2>${isNew ? 'Neue Liste' : 'Liste ändern'}</h2>
+  openSheet(`<h2>${isNew ? 'Liste erstellen' : 'Liste bearbeiten'}</h2>
   <form class="f" id="lf"><label>Name<input id="lName" required maxlength="60" value="${esc(l ? l.name : '')}" placeholder="WG" autocomplete="off"></label>
   <div class="acts">${!isNew && state.lists.length > 1 ? '<button type="button" class="btn warn" id="delList">Löschen</button>' : ''}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Anlegen' : 'Speichern'}</button></div></form>`);
   $('lf').onsubmit = e => {
     e.preventDefault();
     const name = $('lName').value.trim(); if (!name) return;
-    // New list: keep the current screen and list; from the picker, show the picker again.
-    if (isNew) { state.lists.push({id: uid(), name}); commit(); if (fromPicker) pickerSheet(); else closeSheet(); }
+    // New list: keep the current screen and list.
+    if (isNew) { state.lists.push({id: uid(), name}); closeSheet(); commit(); }
     else { l.name = name; closeSheet(); commit(); }
   };
   const del = $('delList');
@@ -290,19 +283,6 @@ function listForm(l, fromPicker) {
   };
 }
 
-// Picker for the list view: choose, rename or add a list.
-function pickerSheet() {
-  openSheet(`<h2>Liste wählen</h2>
-  ${state.lists.map(l => {
-    const amt = r2(openItems(l.id).reduce((s, i) => s + i.amount, 0));
-    const cur = l.id === state.current;
-    return `<div class="pk${cur ? ' cur' : ''}"><button class="pick" data-pick="${esc(l.id)}"><b>${esc(l.name)}${cur ? ' ✓' : ''}</b><span>${esc(eur(amt))}</span></button><button class="ed" data-ren="${esc(l.id)}">Ändern</button></div>`;
-  }).join('')}
-  <button class="addl" id="pickAdd">+ Neue Liste</button>`);
-  $('sheet').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { state.current = b.dataset.pick; view = 'open'; closeSheet(); commit(); window.scrollTo(0, 0); });
-  $('sheet').querySelectorAll('[data-ren]').forEach(b => b.onclick = () => listForm(listOf(b.dataset.ren)));
-  $('pickAdd').onclick = () => listForm(null, true);
-}
 
 // ---- Export (per list) ----
 const fileSafe = n => String(n).replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-') || 'Liste';
@@ -475,12 +455,11 @@ function saveFile(filename, data) {
 }
 function exportSheet() {
   const l = listOf(state.current);
-  const ico = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   openSheet(`<h2>Export</h2>
   <div class="opts">
-    <button class="opt" id="exXlsx">${ico('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>')}<span>Excel</span></button>
-    <button class="opt" id="exPdf">${ico('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>')}<span>PDF</span></button>
-    <button class="opt" id="exCsv">${ico('<path d="M5 6h14M5 12h14M5 18h14"/>')}<span>CSV</span></button>
+    <button class="opt" id="exXlsx"><span>Excel</span></button>
+    <button class="opt" id="exPdf"><span>PDF</span></button>
+    <button class="opt" id="exCsv"><span>CSV</span></button>
   </div>
   <div class="acts" style="margin-top:14px"><button class="btn ghost" data-close>Schließen</button></div>`);
   const base = `Quitt-${fileSafe(l.name)}-${today()}`;
@@ -529,19 +508,37 @@ function clearDoneSheet() {
   const done = state.items.filter(i => i.list === state.current && i.done);
   openSheet(`<h2>Erledigte leeren?</h2>
   <p style="margin:-6px 0 16px;color:var(--se)">${done.length === 1 ? '1 erledigter Posten wird' : done.length + ' erledigte Posten werden'} endgültig gelöscht.</p>
-  <div class="acts"><button class="btn ghost" data-close>Abbrechen</button><button class="btn warn" id="clearOk">Löschen</button></div>`);
+  <div class="acts"><button class="btn ghost" data-close>Abbrechen</button><button class="btn danger" id="clearOk">Leeren</button></div>`, true);
   $('clearOk').onclick = () => { state.items = state.items.filter(i => !(i.list === state.current && i.done)); closeSheet(); commit(); };
+}
+
+// Opens or closes the list dropdown in the list view.
+function setPick(on) {
+  const dd = $('pickDd'), btn = $('pickList');
+  if (!dd) return;
+  dd.hidden = !on; btn.setAttribute('aria-expanded', on);
+  // Never run past the bottom of the screen; the list scrolls instead.
+  if (on) dd.style.maxHeight = Math.max(160, innerHeight - dd.getBoundingClientRect().top - 16) + 'px';
+  if (on) (dd.querySelector('[aria-selected=true]') || dd.querySelector('button')).focus();
 }
 
 // ---- Events (delegated, since views re-render) ----
 $('app').onclick = e => {
   const t = e.target;
   const seg = t.closest('[data-seg]');
-  if (seg) { ringSel = ringSel === seg.dataset.seg ? null : seg.dataset.seg; render(); return; }
+  if (seg) { selList = selList === seg.dataset.seg ? null : seg.dataset.seg; render(); return; }
   const open = t.closest('[data-open]');
   if (open) { state.current = open.dataset.open; screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); return; }
   if (t.closest('#addList')) return listForm(null);
-  if (t.closest('#pickList')) return pickerSheet();
+  // List dropdown on the summary card: choose, edit or create a list.
+  const dd = $('pickDd');
+  if (t.closest('#pickList')) { setPick(dd.hidden); return; }
+  const pick = t.closest('[data-pick]');
+  if (pick) { state.current = pick.dataset.pick; view = 'open'; commit(); window.scrollTo(0, 0); return; }
+  const ren = t.closest('[data-ren]');
+  if (ren) { setPick(false); return listForm(listOf(ren.dataset.ren)); }
+  if (t.closest('#pickAdd')) { setPick(false); return listForm(null); }
+  if (dd && !dd.hidden) { setPick(false); return; } // a tap elsewhere just closes it
   if (t.closest('#share')) return exportSheet();
   const v = t.closest('[data-v]');
   if (v) { view = v.dataset.v; render(); return; }
@@ -564,7 +561,7 @@ $('add').onclick = () => itemForm(null);
 $('tabDash').onclick = () => { screen = 'dash'; render(); window.scrollTo(0, 0); };
 $('tabList').onclick = () => { screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); };
 $('shade').onclick = e => { if (e.target === $('shade') || e.target.closest('[data-close]')) closeSheet(); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); setPick(false); } });
 
 render();
 load();
