@@ -12,16 +12,17 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Quitt">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <style>
 /* VOICE: friendly and plain, like a modern banking app – white, generous, warm yellow accents
    IDEA: cards for people, stacked yellow strips for actions, one floating "Neuer Posten" pill
    COLOUR and TYPE: white ground, warm greys, near-black ink, yellow strips (#fbe9a0/#f6dc72/#f3cf5a); system font, regular weight, large numbers
    LAYOUT: title + text tabs on top -> overview (total, list cards) or list view (yellow summary, tick-off rows) */
 :root{color-scheme:light;--bg:#fff;--card:#f4f4f1;--soft:#fafaf8;--ink:#1d1d1b;--mute:#8a8a85;--se:#5c5c57;--line:#ecece7;--y0:#fbe9a0;--y1:#f6dc72;--y2:#f3cf5a;--ysel:#fbf3d2;--red:#d94436;--bd:#d8d8d2;--pop:#fff;--gap:#fff;--brand:#000;--lab:#6d5c1e;--tickc:#b9b9b2;--grab:#e0e0da;--warnbd:#f0c9c3;--ony:#1d1d1b;--ony0:#1d1d1b;--tickmark:#f6dc72}
-/* Dark mode (N2: graphite, muted yellow) follows the iPhone setting. */
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151514;--card:#23231f;--soft:#1d1d1a;--ink:#ecebe6;--mute:#8f8e88;--se:#b5b4ad;--line:#2e2e2a;--y0:#3a331b;--y1:#e6c95a;--y2:#d9bb4a;--ysel:#332d17;--red:#e5604f;--bd:#3a3a35;--pop:#23231f;--gap:#151514;--brand:#ecebe6;--lab:#c9b56a;--tickc:#6a6a64;--grab:#3a3a35;--warnbd:#5a2a24;--ony:#1d1d1b;--ony0:#ecebe6;--tickmark:#151514}}
+/* Dark mode (N2: graphite, muted yellow): follows the iPhone setting unless a mode is chosen in the app. */
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#151514;--card:#23231f;--soft:#1d1d1a;--ink:#ecebe6;--mute:#8f8e88;--se:#b5b4ad;--line:#2e2e2a;--y0:#3a331b;--y1:#e6c95a;--y2:#d9bb4a;--ysel:#332d17;--red:#e5604f;--bd:#3a3a35;--pop:#23231f;--gap:#151514;--brand:#ecebe6;--lab:#c9b56a;--tickc:#6a6a64;--grab:#3a3a35;--warnbd:#5a2a24;--ony:#1d1d1b;--ony0:#ecebe6;--tickmark:#151514}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#151514;--card:#23231f;--soft:#1d1d1a;--ink:#ecebe6;--mute:#8f8e88;--se:#b5b4ad;--line:#2e2e2a;--y0:#3a331b;--y1:#e6c95a;--y2:#d9bb4a;--ysel:#332d17;--red:#e5604f;--bd:#3a3a35;--pop:#23231f;--gap:#151514;--brand:#ecebe6;--lab:#c9b56a;--tickc:#6a6a64;--grab:#3a3a35;--warnbd:#5a2a24;--ony:#1d1d1b;--ony0:#ecebe6;--tickmark:#151514}
 *{box-sizing:border-box;min-width:0}
 /* No zooming: no pinch, no double-tap zoom, no text inflation. */
 html{touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -117,12 +118,19 @@ input:focus{outline:2px solid var(--y1);outline-offset:0}
 .pickDd .pk.cur{background:var(--ysel)}
 .pickDd .pk.cur .pick span:first-child{font-weight:600}
 .pickAdd{display:block;width:100%;min-height:52px;padding:0 16px;border:0;border-top:1px solid var(--line);background:none;font:inherit;font-weight:500;color:var(--ink);text-align:left;cursor:pointer}
+/* Light/dark switch next to the title */
+.titleRow{display:flex;align-items:center;gap:12px}
+.modeBtn{margin-left:auto;width:40px;height:40px;border:0;border-radius:50%;background:var(--card);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.modeBtn .ico{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
+.modeBtn .dots{stroke-width:2.2}.modeBtn .spark{stroke-width:1}
+.modeBtn[data-icon=sun] .moon,.modeBtn[data-icon=moon] .sun{display:none}
 /* Import */
 .ddList.up{top:auto;bottom:calc(100% + 6px)}
+.neg{color:var(--red)!important}
 .impList{max-height:min(42vh,340px);overflow-y:auto;overscroll-behavior:contain;border-radius:14px}
 .impRow{display:flex;gap:10px;align-items:center;padding:11px 12px;background:var(--soft);border-top:2px solid var(--gap)}
 .impRow:first-child{border-top:0}
-.impRow .dt{flex:none;min-width:48px;color:var(--mute);font-size:13px}
+.impRow .dt{flex:none;min-width:78px;font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px}
 .impRow .nt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .impRow .nt.unk{color:var(--mute);font-style:italic}
 .impRow.done{opacity:.55}
@@ -169,7 +177,7 @@ input:focus{outline:2px solid var(--y1);outline-offset:0}
 </head>
 <body>
 <header class="top">
-  <h1 class="brand">Schulden</h1>
+  <div class="titleRow"><h1 class="brand">Schulden</h1><button class="modeBtn" id="modeBtn" aria-label="Hell oder dunkel"><svg class="ico sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path class="dots" d="M12 3v.01M12 21v.01M3 12h.01M21 12h.01M5.6 5.6h.01M18.4 18.4h.01M5.6 18.4h.01M18.4 5.6h.01"/></svg><svg class="ico moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14A7 7 0 0 1 10 5a7 7 0 1 0 9 9z"/><path class="spark" d="M17 4v2M16 5h2"/></svg></button></div>
   <nav class="tabs" aria-label="Navigation"><button class="tab" id="tabDash">Übersicht</button><button class="tab" id="tabList">Liste</button></nav>
 </header>
 <div class="wrap" id="app"></div>

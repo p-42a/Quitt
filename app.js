@@ -65,7 +65,7 @@ function renderDash() {
   const label = sel ? esc(sel.name) : 'Schulden gesamt';
   const amount = sel ? (per[selList] || 0) : sumOf(open);
   $('app').innerHTML = `<span class="save" id="save"></span>
-  <div class="sumbox"><div class="lab">${label}</div><b id="sumAmt">${esc(eur(amount))}</b></div>
+  <div class="sumbox"><div class="lab">${label}</div><b id="sumAmt"${amount < 0 ? ' class="neg"' : ''}>${esc(eur(amount))}</b></div>
   <div class="cards">${lists}</div>
   <div class="strips"><button class="strip" id="addList">Liste erstellen →</button></div>
   ${sel ? `<div class="strips"><button class="strip light" data-open="${esc(sel.id)}">Öffnen →</button></div>` : ''}`;
@@ -89,13 +89,13 @@ function renderList() {
       const cur = x.id === l.id;
       return `<div class="pk${cur ? ' cur' : ''}"><button class="pick" role="option" aria-selected="${cur}" data-pick="${esc(x.id)}"><span>${esc(x.name)}</span></button><button class="ed" data-ren="${esc(x.id)}" aria-label="${esc(x.name)} bearbeiten"><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></i></button></div>`;
     }).join('')}<button class="pickAdd" id="pickAdd">＋ Liste erstellen</button></div>
-    <div class="lab">Schuldet mir</div><b class="n">${esc(eur(sumOf(mine.filter(i => !i.done))))}</b></div></div>
+    <div class="lab">Schuldet mir</div>${(s => `<b class="n${s < 0 ? ' neg' : ''}">${esc(eur(s))}</b>`)(sumOf(mine.filter(i => !i.done)))}</div></div>
   <div class="strips"><button class="strip" id="share">Export →</button></div>
   <div class="strips"><button class="strip light" id="importBtn">Import →</button></div>
   <div class="chips" role="group" aria-label="Ansicht">${[['open',`Offen (${nOpen})`],['done',`Erledigt (${nDone})`]].map(([k,lab]) => `<button data-v="${k}" aria-pressed="${view===k}">${lab}</button>`).join('')}${view === 'done' && nDone ? '<button class="clear" id="clearDone">Leeren</button>' : ''}</div>
   <div class="list">${items.length ? items.map(i => `<div class="row${i.done?' done':''}" data-row="${esc(i.id)}"><button class="rdel" data-swdel="${esc(i.id)}" tabindex="-1">Löschen</button><div class="rc">
     <button class="tick" data-tick="${esc(i.id)}" aria-label="${i.done?'Wieder öffnen':'Als beglichen abhaken'}"><i></i></button>
-    <button class="body" data-edit="${esc(i.id)}"><span><span class="who">${i.note ? esc(i.note) : '<em>Unbekannt</em>'}</span><span class="dir">${i.done && i.settled ? 'beglichen am ' + esc(fmtDate(i.settled)) : 'seit ' + esc(fmtDate(i.date))}</span></span><span class="amt n">${esc(eur(i.amount))}</span></button></div></div>`).join('')
+    <button class="body" data-edit="${esc(i.id)}"><span><span class="who">${i.note ? esc(i.note) : '<em>Unbekannt</em>'}</span><span class="dir">${esc(fmtDate(i.done && i.settled ? i.settled : i.date))}</span></span><span class="amt n${i.amount < 0 ? ' neg' : ''}">${esc(eur(i.amount))}</span></button></div></div>`).join('')
     : `<div class="empty">${view === 'open' ? 'Nichts offen in dieser Liste.' : 'Noch nichts abgehakt.'}</div>`}</div>`;
 }
 
@@ -164,7 +164,7 @@ function itemForm(item) {
   openSheet(`<h2>${isNew ? 'Neuer Posten' : 'Posten bearbeiten'}</h2>
   <form class="f" id="ef" autocomplete="off">
     ${state.lists.length > 1 ? listDd('fList', d.list) : ''}
-    <label>Betrag (€)<span class="amtWrap"><input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="numeric" value="${fmtCents(d.amount === '' ? 0 : Math.round(d.amount * 100))}"><i aria-hidden="true">€</i></span><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
+    <label>Betrag (€)<span class="amtWrap"><input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="numeric" value="${fmtCents(d.amount === '' ? 0 : Math.round(Math.abs(d.amount) * 100))}"><i aria-hidden="true">€</i></span><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
     <div class="noteWrap"><label>Wofür (optional)<input id="fNote" maxlength="120" name="note-${Date.now()}" value="${esc(d.note)}" placeholder="Konzertkarten" autocomplete="off" autocorrect="off" spellcheck="false"></label><div id="fSugg" class="sugg" hidden></div></div>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
   </form>`);
@@ -214,7 +214,7 @@ function itemForm(item) {
     e.preventDefault();
     const amount = centsOf($('fAmount').value) / 100;
     if (!(amount > 0) || amount > MAX_AMOUNT) { $('fErr').hidden = false; $('fAmount').focus(); return; }
-    const vals = {note: $('fNote').value.trim(), amount, list: $('fList') ? $('fList').value : d.list};
+    const vals = {note: $('fNote').value.trim(), amount: d.amount < 0 ? -amount : amount, list: $('fList') ? $('fList').value : d.list};
     if (isNew) { state.items.push({id: uid(), done: false, date: today(), ...vals}); state.lastList = vals.list; }
     else Object.assign(state.items.find(x => x.id === d.id), vals);
     closeSheet(); commit();
@@ -325,14 +325,14 @@ const pdfEsc = s => String(s).replace(/[\\()]/g, m => '\\' + m).replace(/[\r\n\t
 // Rough Helvetica advance widths, enough to right-align amounts.
 const pdfWidth = (s, size) => [...String(s)].reduce((w, c) => w + (/[ ,. ]/.test(c) ? 278 : 556), 0) * size / 1000;
 function listPdf(l) {
-  // Layout follows DIN 5008 form B (A4, mm grid): open items with total, then paid items in grey.
+  // Layout follows DIN 5008 form B (A4, mm grid): open items with income and expense columns and totals, then paid items in grey.
   const byDate = k => (a, b) => (a[k] || '') === (b[k] || '') ? 0 : ((a[k] || '') < (b[k] || '') ? -1 : 1);
   const open = state.items.filter(i => i.list === l.id && !i.done).sort(byDate('date'));
   const paid = state.items.filter(i => i.list === l.id && i.done).sort(byDate('settled'));
   const money = n => n.toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €';
   const W = 595.28, H = 841.89, mm = v => v * 72 / 25.4, top = v => H - mm(v);
   const L = mm(25), R = mm(190), pages = [];
-  const INK = '0.08 0.09 0.11 rg', GREY = '0.6 0.63 0.67 rg', MUTE = '0.48 0.5 0.54 rg', BLUE = '0.18 0.36 1 rg';
+  const INK = '0.08 0.09 0.11 rg', GREY = '0.6 0.63 0.67 rg', MUTE = '0.48 0.5 0.54 rg';
   let ops = [], y = 0;
   const text = (x, s, size, bold) => ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${y.toFixed(1)} Td (${pdfEsc(s)}) Tj ET`);
   const right = (s, size, bold) => text(R - pdfWidth(s, size), s, size, bold);
@@ -343,11 +343,24 @@ function listPdf(l) {
   };
   const newPage = () => { if (ops.length) pages.push(ops.join('\n')); ops = [INK]; marks(); y = top(20); };
   const room = need => { if (y - need < mm(25)) newPage(); };
-  const short = s => s.length > 48 ? s.slice(0, 47) + '…' : s;
+  const short = s => s.length > 42 ? s.slice(0, 41) + '…' : s;
+  const RED = '0.78 0.23 0.18 rg';
   const section = (title, color, dark) => { room(mm(18)); ops.push(color); text(L, title, 10, true); ops.push(INK); y -= mm(2.5); rule(dark); y -= mm(6); };
-  const row = (pos, note, date, amount, color) => {
-    room(mm(8)); ops.push(color);
-    text(L, pos, 10); text(mm(40), short(note || 'Unbekannt'), 10); text(mm(135), date, 10); right(money(amount), 10);
+  const num = n => Math.abs(n).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const IN = mm(160); // right edge of the income column; expenses end at R
+  const at = (x, s, size, bold) => text(x - pdfWidth(s, size), s, size, bold);
+  // Columns: date, description, income (positive amounts), expenses (negative amounts, red).
+  const head = () => {
+    room(mm(16)); ops.push(MUTE);
+    text(L, 'Datum', 9); text(mm(50), 'Beschreibung', 9); at(IN, 'Einnahmen', 9); at(R, 'Ausgaben', 9);
+    ops.push(INK); y -= mm(2.5); rule(true); y -= mm(6);
+  };
+  const row = (date, note, amount, grey) => {
+    room(mm(8));
+    ops.push(grey ? GREY : INK);
+    text(L, date, 10); text(mm(50), short(note || 'Unbekannt'), 10);
+    if (amount >= 0) at(IN, num(amount), 10);
+    else { ops.push(grey ? GREY : RED); at(R, num(amount), 10); }
     ops.push(INK); y -= mm(7);
   };
   newPage();
@@ -355,14 +368,20 @@ function listPdf(l) {
   ops.push(MUTE); text(mm(125), 'Datum', 9); ops.push(INK);
   text(mm(185) - pdfWidth(fmtDate(today()), 9), fmtDate(today()), 9);
   y = top(103.4);
-  section('Offen', BLUE, true);
-  open.forEach((i, n) => row(String(n + 1), i.note, fmtDate(i.date), i.amount, INK));
-  room(mm(10)); y += mm(4.5); rule(true); y -= mm(6);
-  text(mm(135), 'Offen gesamt', 10, true); right(money(sumOf(open)), 10, true);
+  head();
+  open.forEach(i => row(fmtDate(i.date), i.note, i.amount));
+  const inc = sumOf(open.filter(i => i.amount > 0)), exp = sumOf(open.filter(i => i.amount < 0)), total = r2(inc + exp);
+  room(mm(18)); y += mm(4.5); rule(false); y -= mm(6);
+  text(mm(50), 'Summen', 10); at(IN, num(inc), 10);
+  ops.push(RED); at(R, num(exp), 10); ops.push(INK);
+  y -= mm(3.5); rule(true); y -= mm(6);
+  text(mm(50), 'Gesamt', 10, true);
+  if (total < 0) ops.push(RED);
+  right(money(total), 10, true); ops.push(INK);
   if (paid.length) {
     y -= mm(14);
     section('Bezahlt', MUTE, false);
-    paid.forEach(i => row('–', i.note, i.settled ? 'am ' + fmtDate(i.settled) : '', i.amount, GREY));
+    paid.forEach(i => row(i.settled ? fmtDate(i.settled) : '', i.note, i.amount, true));
   }
   pages.push(ops.join('\n'));
   // Objects: 1 catalog, 2 page tree, 3/4 fonts, then page + content stream per page.
@@ -524,6 +543,26 @@ $('app').onclick = e => {
 };
 $('add').onclick = () => itemForm(null);
 
+// ---- Light/dark mode: follows the iPhone until the button is tapped; the choice is remembered on this device ----
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+let themeMode = 'auto';
+try { themeMode = localStorage.getItem('quitt-theme') || 'auto'; } catch (e) {}
+const isDark = () => themeMode === 'dark' || (themeMode !== 'light' && darkQuery.matches);
+function applyTheme() {
+  if (!['auto', 'light', 'dark'].includes(themeMode)) themeMode = 'auto';
+  const root = document.documentElement;
+  if (themeMode === 'auto') delete root.dataset.theme; else root.dataset.theme = themeMode;
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = isDark() ? '#151514' : '#ffffff'; });
+  $('modeBtn').dataset.icon = isDark() ? 'moon' : 'sun';
+}
+$('modeBtn').onclick = () => {
+  themeMode = isDark() ? 'light' : 'dark';
+  try { localStorage.setItem('quitt-theme', themeMode); } catch (e) {}
+  applyTheme();
+};
+darkQuery.addEventListener('change', applyTheme);
+applyTheme();
+
 // ---- Import: Excel (.xlsx) or CSV with the columns date, description, amount ----
 const IMPORT_MAX_BYTES = 5e6, IMPORT_MAX_ROWS = 5000;
 async function inflateRaw(data, limit) {
@@ -601,20 +640,22 @@ function csvRows(text) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
-// "1.234,56", "12,5", "12.50", "18 €" or a number -> amount; 0 if invalid.
+// "1.234,56", "12,5", "12.50", "18 €", "-12,50" or a number -> amount; 0 if invalid.
+// Negative amounts keep their sign and are netted against the rest of the list.
 function moneyOf(v) {
-  let n;
-  if (typeof v === 'number') n = v;
+  let n, neg = false;
+  if (typeof v === 'number') { n = Math.abs(v); neg = v < 0; }
   else {
-    let s = String(v ?? '').replace(/[^\d,.\-]/g, '');
-    if (!s || s.includes('-')) return 0;
+    neg = /[-−]/.test(String(v ?? ''));
+    let s = String(v ?? '').replace(/[^\d,.]/g, '');
+    if (!s) return 0;
     if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
     else if (s.includes(',')) s = (s.match(/,/g).length > 1 ? s.replace(/,/g, '') : s.replace(',', '.'));
     else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
     n = Number(s);
   }
   n = r2(n);
-  return Number.isFinite(n) && n > 0 && n <= MAX_AMOUNT ? n : 0;
+  return Number.isFinite(n) && n > 0 && n <= MAX_AMOUNT ? (neg ? -n : n) : 0;
 }
 // "01.12.2026", "1.12.26", "2026-12-01" or an Excel serial -> "2026-12-01"; empty -> today; invalid -> null.
 function dateOf(v) {
@@ -655,45 +696,39 @@ function importRows(rows) {
     if (/^(offen )?gesamt$/i.test(note) && norm(cell(cols.date)) === '') continue; // total line of Quitt's own export
     if (note === 'Unbekannt') note = '';
     const amount = moneyOf(cell(cols.amount)), date = dateOf(cell(cols.date));
-    if (!amount || !date) { skipped.push(k + 1); continue; }
+    if (!amount || !date) { skipped.push({row: k + 1, date: String(cell(cols.date) ?? '').trim(), note, amount: String(cell(cols.amount) ?? '').trim()}); continue; }
     const done = norm(cell(cols.status)) === 'erledigt';
     out.push({date, note: note.slice(0, 120), amount, done, settled: done ? (dateOf(cell(cols.settled)) || date) : undefined});
   }
   return {out, skipped};
 }
-function skippedText(skipped) {
+function skippedHtml(skipped) {
   if (!skipped.length) return '';
-  const lines = skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? ' …' : '');
-  return `${skipped.length === 1 ? '1 Zeile' : skipped.length + ' Zeilen'} übersprungen, kein gültiger Betrag oder Datum (Zeile ${lines}).`;
+  return `<p class="note">${skipped.length === 1 ? '1 Zeile' : skipped.length + ' Zeilen'} nicht importiert, kein gültiger Betrag oder Datum:</p>
+  <div class="impList">${skipped.map(x => `<div class="impRow"><span class="dt">Zeile ${x.row}</span><span class="nt${x.note ? '' : ' unk'}">${esc(x.note || 'Unbekannt')}${x.date ? ' · ' + esc(x.date) : ''}</span><span class="n">${esc(x.amount || '–')}</span></div>`).join('')}</div>`;
 }
 function importSheet(res) {
   if (!res.out.length) {
-    openSheet(`<h2>Nichts zu importieren</h2><p class="note">In der Datei wurden keine gültigen Posten gefunden. ${esc(skippedText(res.skipped))}</p>
+    openSheet(`<h2>Nichts zu importieren</h2><p class="note">In der Datei wurden keine gültigen Posten gefunden.</p>${skippedHtml(res.skipped)}
     <div class="acts"><button class="btn" data-close>OK</button></div>`, true);
     return;
   }
-  const yr = today().slice(0, 4);
-  const day = d => d === today() ? 'heute' : d.slice(0, 4) === yr ? fmtDate(d).slice(0, 6) : fmtDate(d);
   openSheet(`<div id="impBox"><h2>Vorschau</h2>
-  <div class="impList">${res.out.map(i => `<div class="impRow${i.done ? ' done' : ''}"><span class="dt">${esc(day(i.date))}</span><span class="nt${i.note ? '' : ' unk'}">${esc(i.note || 'Unbekannt')}</span><span class="n">${esc(eur(i.amount))}</span></div>`).join('')}</div>
+  <div class="impList">${res.out.map(i => `<div class="impRow${i.done ? ' done' : ''}"><span class="dt">${esc(fmtDate(i.date))}</span><span class="nt${i.note ? '' : ' unk'}">${esc(i.note || 'Unbekannt')}</span><span class="n${i.amount < 0 ? ' neg' : ''}">${esc(eur(i.amount))}</span></div>`).join('')}</div>
   <div class="f" style="margin-top:14px">${listDd('iList', state.current, true)}</div>
   <div class="acts" style="margin-top:14px"><button class="btn ghost" data-close>Abbrechen</button><button class="btn" id="impOk">Importieren</button></div></div>`);
   bindListDd('iList', $('impBox'));
   $('impOk').onclick = () => {
     const list = $('iList').value;
-    const key = i => [i.list, i.note, i.amount, i.date].join('|');
-    const have = new Set(state.items.map(key));
-    let added = 0, dup = 0;
+    let added = 0;
     for (const i of res.out) {
       const it = {id: uid(), done: i.done, date: i.date, note: i.note, amount: i.amount, list};
       if (i.done) it.settled = i.settled;
-      if (have.has(key(it))) { dup++; continue; }
-      have.add(key(it)); state.items.push(it); added++;
+      state.items.push(it); added++;
     }
     state.current = list; state.lastList = list; screen = 'list'; view = 'open';
     commit();
-    const notes = [skippedText(res.skipped), dup ? `${dup === 1 ? '1 doppelter Posten wurde' : dup + ' doppelte Posten wurden'} nicht noch einmal angelegt.` : ''].filter(Boolean);
-    openSheet(`<h2>${added === 1 ? '1 Posten' : added + ' Posten'} importiert</h2>${notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
+    openSheet(`<h2>${added === 1 ? '1 Posten' : added + ' Posten'} importiert</h2>${skippedHtml(res.skipped)}
     <div class="acts"><button class="btn" data-close>OK</button></div>`, true);
   };
 }
