@@ -67,8 +67,8 @@ function renderDash() {
   $('app').innerHTML = `<span class="save" id="save"></span>
   <div class="sumbox"><div class="lab">${label}</div><b id="sumAmt">${esc(eur(amount))}</b></div>
   <div class="cards">${lists}</div>
-  ${sel ? `<div class="strips"><button class="strip light" data-open="${esc(sel.id)}">Öffnen →</button></div>` : ''}
-  <div class="strips"><button class="strip" id="addList">Liste erstellen →</button></div>`;
+  <div class="strips"><button class="strip" id="addList">Liste erstellen →</button></div>
+  ${sel ? `<div class="strips"><button class="strip light" data-open="${esc(sel.id)}">Öffnen →</button></div>` : ''}`;
 }
 
 
@@ -91,6 +91,7 @@ function renderList() {
     }).join('')}<button class="pickAdd" id="pickAdd">＋ Liste erstellen</button></div>
     <div class="lab">Schuldet mir</div><b class="n">${esc(eur(sumOf(mine.filter(i => !i.done))))}</b></div></div>
   <div class="strips"><button class="strip" id="share">Export →</button></div>
+  <div class="strips"><button class="strip light" id="importBtn">Import →</button></div>
   <div class="chips" role="group" aria-label="Ansicht">${[['open',`Offen (${nOpen})`],['done',`Erledigt (${nDone})`]].map(([k,lab]) => `<button data-v="${k}" aria-pressed="${view===k}">${lab}</button>`).join('')}${view === 'done' && nDone ? '<button class="clear" id="clearDone">Leeren</button>' : ''}</div>
   <div class="list">${items.length ? items.map(i => `<div class="row${i.done?' done':''}" data-row="${esc(i.id)}"><button class="rdel" data-swdel="${esc(i.id)}" tabindex="-1">Löschen</button><div class="rc">
     <button class="tick" data-tick="${esc(i.id)}" aria-label="${i.done?'Wieder öffnen':'Als beglichen abhaken'}"><i></i></button>
@@ -99,58 +100,11 @@ function renderList() {
 }
 
 let saveText = '';
-// ---- Motion: one easing for everything; skipped when the user prefers reduced motion ----
-const EASE = 'cubic-bezier(.32,.72,0,1)';
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-let shownScreen = null, newItemId = null;
-function afterRender() {
-  const tabs = document.querySelector('.tabs');
-  if (tabs) tabs.dataset.at = screen;
-  const prev = shownScreen;
-  shownScreen = screen;
-  const added = newItemId;
-  newItemId = null;
-  if (calm()) return;
-  // Screen change: the new screen slides in from the side it comes from.
-  if (prev && prev !== screen) $('app').animate([{opacity: 0, transform: `translateX(${screen === 'list' ? 28 : -28}px)`}, {opacity: 1, transform: 'none'}], {duration: 380, easing: EASE});
-  // The total counts up when the overview is entered.
-  if (screen === 'dash' && prev && prev !== 'dash') countUp(0);
-  // A freshly added item slides into the list.
-  const row = added && document.querySelector(`[data-row="${CSS.escape(added)}"]`);
-  if (row) { const h = row.offsetHeight; row.animate([{height: '0px', opacity: 0}, {height: h + 'px', opacity: 1}], {duration: 380, easing: EASE}); }
-}
-function countUp(delay) {
-  // The total counts up.
-  const b = $('sumAmt');
-  if (!b || selList) return;
-  const end = sumOf(openItems()), t0 = performance.now() + delay;
-  const step = t => {
-    if (!b.isConnected) return;
-    const p = Math.max(0, Math.min(1, (t - t0) / 900));
-    b.textContent = eur(r2(end * (1 - Math.pow(1 - p, 3))));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-// Ticked row: the check pops, then the row folds away before the view re-renders.
-function tickOut(row, done) {
-  row.classList.toggle('done', done);
-  row.style.pointerEvents = 'none';
-  const dot = row.querySelector('.tick i');
-  if (dot) dot.animate([{transform: 'scale(.7)'}, {transform: 'scale(1.12)'}, {transform: 'scale(1)'}], {duration: 300, easing: EASE});
-  const h = row.offsetHeight;
-  let finished = false;
-  const finish = () => { if (!finished) { finished = true; render(); } };
-  row.animate([{height: h + 'px', opacity: 1}, {height: '0px', opacity: 0}], {duration: 320, delay: 280, easing: EASE, fill: 'forwards'}).onfinish = finish;
-  setTimeout(finish, 700); // safety net if the animation never reports back
-}
-
 function render() {
   (screen === 'list' ? renderList : renderDash)();
   if ($('save')) $('save').textContent = saveText;
   $('tabDash').setAttribute('aria-current', screen === 'dash');
   $('tabList').setAttribute('aria-current', screen === 'list');
-  afterRender();
 }
 
 // ---- Persistence (on this device only) ----
@@ -178,6 +132,29 @@ function commit() { render(); persist(); }
 function openSheet(html, center) { $('shade').classList.toggle('center', !!center); $('sheet').innerHTML = html; $('sheet').scrollTop = 0; $('shade').classList.add('on'); document.body.style.overflow = 'hidden'; const f = $('sheet').querySelector('input'); if (f) f.focus(); }
 function closeSheet() { $('shade').classList.remove('on'); document.body.style.overflow = ''; }
 
+// ---- List dropdown (form field): a button opens the options, a hidden select holds the value ----
+function listDd(p, sel, up) {
+  return `<div class="ddWrap"><span class="ddLab" id="${p}Lab">Liste</span>
+    <button type="button" class="ddBtn" id="${p}Btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="${p}Lab ${p}Btn"><span id="${p}Name">${esc((listOf(sel) || state.lists[0]).name)}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="ddList${up ? ' up' : ''}" id="${p}Dd" role="listbox" aria-labelledby="${p}Lab" hidden>${state.lists.map(l => `<button type="button" role="option" data-fl="${esc(l.id)}" aria-selected="${l.id === sel}"><span>${esc(l.name)}</span></button>`).join('')}</div>
+    <select id="${p}" hidden>${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === sel ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>`;
+}
+// scope: an element rebuilt with the sheet, so click listeners never pile up.
+function bindListDd(p, scope) {
+  const dd = $(p + 'Dd'), btn = $(p + 'Btn');
+  const show = on => { dd.hidden = !on; btn.setAttribute('aria-expanded', on); };
+  btn.onclick = e => { e.stopPropagation(); show(dd.hidden); if (!dd.hidden) (dd.querySelector('[aria-selected=true]') || dd.firstElementChild).focus(); };
+  dd.querySelectorAll('[data-fl]').forEach(o => o.onclick = e => {
+    e.stopPropagation();
+    $(p).value = o.dataset.fl;
+    $(p + 'Name').textContent = o.textContent;
+    dd.querySelectorAll('[data-fl]').forEach(x => x.setAttribute('aria-selected', x === o));
+    show(false); btn.focus();
+  });
+  scope.addEventListener('click', e => { if (!dd.hidden && !dd.contains(e.target)) show(false); });
+  dd.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); show(false); btn.focus(); } });
+}
+
 function itemForm(item) {
   const isNew = !item;
   // Preselect: the open list in the list view; on the overview the selected list card, else the last used one.
@@ -186,29 +163,12 @@ function itemForm(item) {
   const d = item || {note: '', amount: '', list: lastList};
   openSheet(`<h2>${isNew ? 'Neuer Posten' : 'Posten bearbeiten'}</h2>
   <form class="f" id="ef" autocomplete="off">
-    ${state.lists.length > 1 ? `<div class="ddWrap"><span class="ddLab" id="fListLab">Liste</span>
-    <button type="button" class="ddBtn" id="fListBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="fListLab fListBtn"><span id="fListName">${esc((listOf(d.list) || state.lists[0]).name)}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-    <div class="ddList" id="fListDd" role="listbox" aria-labelledby="fListLab" hidden>${state.lists.map(l => `<button type="button" role="option" data-fl="${esc(l.id)}" aria-selected="${l.id === d.list}"><span>${esc(l.name)}</span></button>`).join('')}</div>
-    <select id="fList" hidden>${state.lists.map(l => `<option value="${esc(l.id)}"${l.id === d.list ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>` : ''}
+    ${state.lists.length > 1 ? listDd('fList', d.list) : ''}
     <label>Betrag (€)<span class="amtWrap"><input id="fAmount" name="amount-${Date.now()}" autocomplete="off" type="text" inputmode="numeric" value="${fmtCents(d.amount === '' ? 0 : Math.round(d.amount * 100))}"><i aria-hidden="true">€</i></span><span id="fErr" class="err" hidden>Bitte einen Betrag über 0 eingeben (max. 1.000.000 €).</span></label>
     <div class="noteWrap"><label>Wofür (optional)<input id="fNote" maxlength="120" name="note-${Date.now()}" value="${esc(d.note)}" placeholder="Konzertkarten" autocomplete="off" autocorrect="off" spellcheck="false"></label><div id="fSugg" class="sugg" hidden></div></div>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn warn" id="del">Löschen</button>'}<button type="button" class="btn ghost" data-close>Abbrechen</button><button class="btn">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>
   </form>`);
-  // List dropdown drives the (hidden) select that the form reads.
-  if ($('fListBtn')) {
-    const dd = $('fListDd'), btn = $('fListBtn');
-    const show = on => { dd.hidden = !on; btn.setAttribute('aria-expanded', on); };
-    btn.onclick = e => { e.stopPropagation(); show(dd.hidden); if (!dd.hidden) (dd.querySelector('[aria-selected=true]') || dd.firstElementChild).focus(); };
-    dd.querySelectorAll('[data-fl]').forEach(o => o.onclick = e => {
-      e.stopPropagation();
-      $('fList').value = o.dataset.fl;
-      $('fListName').textContent = o.textContent;
-      dd.querySelectorAll('[data-fl]').forEach(x => x.setAttribute('aria-selected', x === o));
-      show(false); btn.focus();
-    });
-    $('ef').addEventListener('click', e => { if (!dd.hidden && !dd.contains(e.target)) show(false); }); // form is rebuilt each time, so no listeners pile up
-    dd.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); show(false); btn.focus(); } });
-  }
+  if ($('fListBtn')) bindListDd('fList', $('ef'));
   // Every edit re-reads the digits, so typing appends a cent digit and backspace drops the last one.
   const amt = $('fAmount');
   let lastCents = centsOf(amt.value);
@@ -245,7 +205,8 @@ function itemForm(item) {
   };
   $('fNote').oninput = showSugg;
   $('fNote').onfocus = showSugg;
-  $('fNote').onblur = () => setTimeout(() => { $('fSugg').hidden = true; }, 150);
+  const sugg = $('fSugg'); // keep the element: the sheet may be gone when the timer fires
+  $('fNote').onblur = () => setTimeout(() => { sugg.hidden = true; }, 150);
   // pointerdown + preventDefault keeps the keyboard open while picking a suggestion.
   $('fSugg').onpointerdown = e => { const b = e.target.closest('[data-sugg]'); if (!b) return; e.preventDefault(); $('fNote').value = b.dataset.sugg; $('fSugg').hidden = true; };
   $('fSugg').onclick = e => { const b = e.target.closest('[data-sugg]'); if (b) { $('fNote').value = b.dataset.sugg; $('fSugg').hidden = true; } };
@@ -254,7 +215,7 @@ function itemForm(item) {
     const amount = centsOf($('fAmount').value) / 100;
     if (!(amount > 0) || amount > MAX_AMOUNT) { $('fErr').hidden = false; $('fAmount').focus(); return; }
     const vals = {note: $('fNote').value.trim(), amount, list: $('fList') ? $('fList').value : d.list};
-    if (isNew) { newItemId = uid(); state.items.push({id: newItemId, done: false, date: today(), ...vals}); state.lastList = vals.list; }
+    if (isNew) { state.items.push({id: uid(), done: false, date: today(), ...vals}); state.lastList = vals.list; }
     else Object.assign(state.items.find(x => x.id === d.id), vals);
     closeSheet(); commit();
   };
@@ -540,6 +501,7 @@ $('app').onclick = e => {
   if (t.closest('#pickAdd')) { setPick(false); return listForm(null); }
   if (dd && !dd.hidden) { setPick(false); return; } // a tap elsewhere just closes it
   if (t.closest('#share')) return exportSheet();
+  if (t.closest('#importBtn')) return $('impFile').click();
   const v = t.closest('[data-v]');
   if (v) { view = v.dataset.v; render(); return; }
   const sw = t.closest('[data-swdel]');
@@ -550,14 +512,205 @@ $('app').onclick = e => {
   const tick = t.closest('[data-tick]');
   if (tick) {
     const i = state.items.find(x => x.id === tick.dataset.tick); i.done = !i.done; i.settled = i.done ? today() : undefined;
+    // Show the tick on the row for a moment before it moves to the other tab, so the tap is visibly confirmed.
     const row = tick.closest('.row');
-    if (calm() || !row) commit(); else { persist(); tickOut(row, i.done); }
+    if (row) { row.classList.toggle('done', i.done); row.style.pointerEvents = 'none'; }
+    persist();
+    setTimeout(render, 450);
     return;
   }
   const ed = t.closest('[data-edit]');
   if (ed) itemForm(state.items.find(x => x.id === ed.dataset.edit));
 };
 $('add').onclick = () => itemForm(null);
+
+// ---- Import: Excel (.xlsx) or CSV with the columns date, description, amount ----
+const IMPORT_MAX_BYTES = 5e6, IMPORT_MAX_ROWS = 5000;
+async function inflateRaw(data, limit) {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > limit) { reader.cancel(); throw new Error('too large'); } // guards against zip bombs
+    parts.push(value);
+  }
+  return joinBytes(parts);
+}
+// Reads the central directory; returns name -> () => Promise<bytes>.
+function zipEntries(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let end = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) throw new Error('no zip');
+  const dec = new TextDecoder(), out = new Map();
+  let p = dv.getUint32(end + 16, true);
+  for (let k = 0, count = dv.getUint16(end + 10, true); k < count && k < 2000; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('bad zip');
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(b.subarray(p + 46, p + 46 + nl));
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+    const raw = b.subarray(start, start + size);
+    out.set(name, () => method === 0 ? Promise.resolve(raw) : method === 8 ? inflateRaw(raw, 50e6) : Promise.reject(new Error('zip method')));
+    p += 46 + nl + xl + cl;
+  }
+  return out;
+}
+// First worksheet as rows of cell values (strings or numbers).
+async function xlsxRows(b) {
+  const files = zipEntries(b);
+  const xml = async name => files.has(name) ? new DOMParser().parseFromString(new TextDecoder().decode(await files.get(name)()), 'application/xml') : null;
+  const tags = (node, tag) => [...node.getElementsByTagNameNS('*', tag)];
+  const sheet = [...files.keys()].filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, c) => parseInt(a.slice(19)) - parseInt(c.slice(19)))[0];
+  if (!sheet) throw new Error('no sheet');
+  const ss = await xml('xl/sharedStrings.xml');
+  const shared = ss ? tags(ss, 'si').map(si => tags(si, 't').map(t => t.textContent).join('')) : [];
+  const doc = await xml(sheet);
+  return tags(doc, 'row').slice(0, IMPORT_MAX_ROWS + 1).map(row => {
+    const cells = [];
+    for (const c of tags(row, 'c')) {
+      const col = [...(c.getAttribute('r') || '').replace(/\d/g, '')].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+      if (col < 0 || col > 50) continue;
+      const t = c.getAttribute('t'), v = tags(c, 'v')[0]?.textContent ?? '';
+      cells[col] = t === 's' ? (shared[+v] ?? '') : t === 'inlineStr' ? tags(c, 't').map(x => x.textContent).join('') : (t === 'str' || t === 'b' || t === 'e') ? v : (v === '' ? '' : Number(v));
+    }
+    return cells;
+  });
+}
+function decodeText(b) {
+  try { return new TextDecoder('utf-8', {fatal: true}).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+}
+function csvRows(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const first = text.split(/\r?\n/, 1)[0];
+  const delim = [';', '\t', ','].map(d => [d, first.split(d).length]).sort((a, c) => c[1] - a[1])[0][0];
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length && rows.length <= IMPORT_MAX_ROWS; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === delim) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+// "1.234,56", "12,5", "12.50", "18 €" or a number -> amount; 0 if invalid.
+function moneyOf(v) {
+  let n;
+  if (typeof v === 'number') n = v;
+  else {
+    let s = String(v ?? '').replace(/[^\d,.\-]/g, '');
+    if (!s || s.includes('-')) return 0;
+    if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    else if (s.includes(',')) s = (s.match(/,/g).length > 1 ? s.replace(/,/g, '') : s.replace(',', '.'));
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    n = Number(s);
+  }
+  n = r2(n);
+  return Number.isFinite(n) && n > 0 && n <= MAX_AMOUNT ? n : 0;
+}
+// "01.12.2026", "1.12.26", "2026-12-01" or an Excel serial -> "2026-12-01"; empty -> today; invalid -> null.
+function dateOf(v) {
+  const p = n => String(n).padStart(2, '0');
+  let y, m, d;
+  if (typeof v === 'number') {
+    if (v < 20000 || v > 80000) return null;
+    const dt = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5);
+    y = dt.getUTCFullYear(); m = dt.getUTCMonth() + 1; d = dt.getUTCDate();
+  } else {
+    const s = String(v ?? '').trim();
+    if (!s) return today();
+    let x;
+    if ((x = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/))) { d = +x[1]; m = +x[2]; y = +x[3] < 100 ? 2000 + +x[3] : +x[3]; }
+    else if ((x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) { y = +x[1]; m = +x[2]; d = +x[3]; }
+    else return null;
+  }
+  const t = new Date(Date.UTC(y, m - 1, d));
+  if (y < 1990 || y > 2100 || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return null;
+  return `${y}-${p(m)}-${p(d)}`;
+}
+// Columns by header name if there is one (also reads Quitt's own export), else A = date, B = description, C = amount.
+function importRows(rows) {
+  const norm = v => String(v ?? '').trim().toLowerCase();
+  const head = (rows[0] || []).map(norm);
+  const find = re => head.findIndex(h => re.test(h));
+  let cols = {date: 0, note: 1, amount: 2, status: -1, settled: -1}, start = 0;
+  if (find(/^(betrag|amount|summe)/) >= 0) {
+    cols = {date: find(/^(datum|date|erstellt)/), note: find(/^(beschreibung|wofür|wofur|zweck|text|description)/), amount: find(/^(betrag|amount|summe)/), status: find(/^status$/), settled: find(/^beglichen/)};
+    start = 1;
+  }
+  const out = [], skipped = [];
+  for (let k = start; k < rows.length && out.length < IMPORT_MAX_ROWS; k++) {
+    const r = rows[k] || [];
+    const cell = i => (i >= 0 ? r[i] : '');
+    if (!r.some(v => norm(v) !== '')) continue;
+    let note = String(cell(cols.note) ?? '').trim();
+    if (/^(offen )?gesamt$/i.test(note) && norm(cell(cols.date)) === '') continue; // total line of Quitt's own export
+    if (note === 'Unbekannt') note = '';
+    const amount = moneyOf(cell(cols.amount)), date = dateOf(cell(cols.date));
+    if (!amount || !date) { skipped.push(k + 1); continue; }
+    const done = norm(cell(cols.status)) === 'erledigt';
+    out.push({date, note: note.slice(0, 120), amount, done, settled: done ? (dateOf(cell(cols.settled)) || date) : undefined});
+  }
+  return {out, skipped};
+}
+function skippedText(skipped) {
+  if (!skipped.length) return '';
+  const lines = skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? ' …' : '');
+  return `${skipped.length === 1 ? '1 Zeile' : skipped.length + ' Zeilen'} übersprungen, kein gültiger Betrag oder Datum (Zeile ${lines}).`;
+}
+function importSheet(res) {
+  if (!res.out.length) {
+    openSheet(`<h2>Nichts zu importieren</h2><p class="note">In der Datei wurden keine gültigen Posten gefunden. ${esc(skippedText(res.skipped))}</p>
+    <div class="acts"><button class="btn" data-close>OK</button></div>`, true);
+    return;
+  }
+  const yr = today().slice(0, 4);
+  const day = d => d === today() ? 'heute' : d.slice(0, 4) === yr ? fmtDate(d).slice(0, 6) : fmtDate(d);
+  openSheet(`<div id="impBox"><h2>Vorschau</h2>
+  <div class="impList">${res.out.map(i => `<div class="impRow${i.done ? ' done' : ''}"><span class="dt">${esc(day(i.date))}</span><span class="nt${i.note ? '' : ' unk'}">${esc(i.note || 'Unbekannt')}</span><span class="n">${esc(eur(i.amount))}</span></div>`).join('')}</div>
+  <div class="f" style="margin-top:14px">${listDd('iList', state.current, true)}</div>
+  <div class="acts" style="margin-top:14px"><button class="btn ghost" data-close>Abbrechen</button><button class="btn" id="impOk">Importieren</button></div></div>`);
+  bindListDd('iList', $('impBox'));
+  $('impOk').onclick = () => {
+    const list = $('iList').value;
+    const key = i => [i.list, i.note, i.amount, i.date].join('|');
+    const have = new Set(state.items.map(key));
+    let added = 0, dup = 0;
+    for (const i of res.out) {
+      const it = {id: uid(), done: i.done, date: i.date, note: i.note, amount: i.amount, list};
+      if (i.done) it.settled = i.settled;
+      if (have.has(key(it))) { dup++; continue; }
+      have.add(key(it)); state.items.push(it); added++;
+    }
+    state.current = list; state.lastList = list; screen = 'list'; view = 'open';
+    commit();
+    const notes = [skippedText(res.skipped), dup ? `${dup === 1 ? '1 doppelter Posten wurde' : dup + ' doppelte Posten wurden'} nicht noch einmal angelegt.` : ''].filter(Boolean);
+    openSheet(`<h2>${added === 1 ? '1 Posten' : added + ' Posten'} importiert</h2>${notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
+    <div class="acts"><button class="btn" data-close>OK</button></div>`, true);
+  };
+}
+$('impFile').onchange = async () => {
+  const f = $('impFile').files[0];
+  $('impFile').value = '';
+  if (!f) return;
+  try {
+    if (f.size > IMPORT_MAX_BYTES) throw new Error('too large');
+    const b = new Uint8Array(await f.arrayBuffer());
+    const rows = b[0] === 0x50 && b[1] === 0x4b ? await xlsxRows(b) : csvRows(decodeText(b));
+    importSheet(importRows(rows));
+  } catch (e) {
+    openSheet(`<h2>Import fehlgeschlagen</h2><p class="note">Die Datei konnte nicht gelesen werden. Möglich sind Excel (.xlsx) und CSV bis 5 MB.</p>
+    <div class="acts"><button class="btn" data-close>OK</button></div>`, true);
+  }
+};
 $('tabDash').onclick = () => { screen = 'dash'; render(); window.scrollTo(0, 0); };
 $('tabList').onclick = () => { screen = 'list'; view = 'open'; render(); window.scrollTo(0, 0); };
 $('shade').onclick = e => { if (e.target === $('shade') || e.target.closest('[data-close]')) closeSheet(); };
